@@ -1882,6 +1882,24 @@
     .bezel-nav { color: var(--accent); background: var(--panel); }
     .bezel-nav:hover { background: #ededff; }
     :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .data-panel .panel-head { padding: 8px 12px; }
+    .data-panel .panel-body { padding: 10px 12px; gap: 10px; max-height: none; }
+    .data-panel .field { gap: 5px; }
+    .data-panel button, .data-panel select, .data-panel input { min-height: 30px; padding: 5px 7px; }
+    .data-upload-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .data-upload-row .drop { padding: 7px 9px; min-height: 32px; display: flex; align-items: center; overflow: hidden; }
+    .data-upload-row .drop strong { font-size: 12px; font-weight: 500; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .data-upload-row .drop span { display: none; }
+    .project-controls { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; }
+    .project-controls .class-summary { display: contents; }
+    .project-controls #classSummary { display: none; }
+    .data-panel .stats { gap: 5px; }
+    .data-panel .stat { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 31px; padding: 6px 9px; }
+    .data-panel .stat .label { order: -1; font-size: 11px; white-space: nowrap; }
+    .data-panel .stat .num { font-size: 17px; line-height: 1; white-space: nowrap; }
+    .data-panel .stat-separator { margin: 2px 0; }
+    .data-panel .export-actions { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
+    .data-panel .export-actions button { font-size: 11px; padding: 5px 2px; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -1894,25 +1912,20 @@
   </header>
 
   <main class="layout">
-    <section class="panel">
+    <section class="panel data-panel">
       <div class="panel-head">
         <div class="panel-title">DATA</div>
         <button onclick="resetAll()">RESET</button>
       </div>
       <div class="panel-body stack">
-        <div class="field">
-          <label>IMAGE</label>
-          <div class="drop" id="imageDrop">
-            <strong>SELECT IMAGE</strong>
+        <div class="data-upload-row">
+          <div class="drop" id="imageDrop" role="button" tabindex="0" title="SOURCE: JPG / JPEG / PNG">
+            <strong>SOURCE</strong>
             <span>JPG / JPEG / PNG</span>
           </div>
           <input id="imageInput" type="file" webkitdirectory multiple>
-        </div>
-
-        <div class="field">
-          <label>LABEL</label>
-          <div class="drop" id="labelDrop">
-            <strong>SELECT LABEL</strong>
+          <div class="drop" id="labelDrop" role="button" tabindex="0" title="LABEL: YOLO / COCO / LABELME / KEYPOINT">
+            <strong>LABEL</strong>
             <span>YOLO TXT / COCO JSON / LABELME JSON / KEYPOINT JSON</span>
           </div>
           <input id="labelInput" type="file" webkitdirectory multiple>
@@ -1928,23 +1941,22 @@
         </div>
 
         <div class="field">
-          <label>CLASS</label>
-          <div class="class-preset-row">
+          <label>PROJECT</label>
+          <div class="project-controls">
             <select id="classPresetSelect">
-              <option value="">PROJECT CLASS</option>
+              <option value="">PROJECT</option>
               <option value="ship_task1">ship_task1</option>
               <option value="ship_task2">ship_task2</option>
               <option value="vehicle_defect">vehicle_defect</option>
               <option value="archery">archery</option>
             </select>
             <button type="button" onclick="applyClassPreset()">LOAD</button>
-          </div>
           <div class="class-summary">
             <span id="classSummary">15 CLASS</span>
             <button type="button" onclick="openClassEditor()">EDIT</button>
           </div>
+          </div>
           <textarea id="classInput"></textarea>
-          <div class="hint">OBJ.NAMES / CLASS LIST</div>
         </div>
 
         <div class="btn-row">
@@ -1952,7 +1964,7 @@
         </div>
 
         <div class="stats">
-          <button class="stat filterable" type="button" data-gallery-filter="all"><div class="num" id="statImages">0</div><div class="label">IMG</div></button>
+          <button class="stat filterable" type="button" data-gallery-filter="all"><div class="num" id="statImages">0</div><div class="label">SOURCE</div></button>
           <button class="stat filterable" type="button" data-gallery-filter="matched"><div class="num ok" id="statMatched">0</div><div class="label">MATCH</div></button>
           <button class="stat filterable" type="button" data-gallery-filter="zero"><div class="num warn" id="statZero">0</div><div class="label">ZERO</div></button>
           <button class="stat filterable" type="button" data-gallery-filter="duplicate"><div class="num warn" id="statDuplicate">0</div><div class="label">DUP</div></button>
@@ -1962,12 +1974,15 @@
           <button class="stat filterable" type="button" data-gallery-filter="remain"><div class="num warn" id="statRemain">0</div><div class="label">REMAIN</div></button>
           <div class="stat"><div class="num" id="statProgress">0%</div><div class="label">RATE</div></div>
         </div>
-        <div class="export-actions">
+        <div class="field">
+          <label>RESULT</label>
+          <div class="export-actions">
           <button onclick="exportCsv()" id="csvBtn" disabled>XLSX</button>
           <button onclick="exportJson()" id="jsonBtn" disabled>JSON</button>
-          <button onclick="openFeedbackDeck()" id="feedbackBtn" disabled>FEEDBACK</button>
-          <button onclick="downloadMissingImages()" id="missingPngBtn" disabled>MISSING PNG</button>
-          <button onclick="syncSlides()" id="syncSlidesBtn" disabled>SYNC SLIDES</button>
+          <button onclick="openFeedbackDeck()" id="feedbackBtn" title="FEEDBACK DOCUMENT" disabled>DOC</button>
+          <button onclick="downloadMissingImages()" id="missingPngBtn" title="MISSING PNG" disabled>PNG</button>
+          <button onclick="syncSlides()" id="syncSlidesBtn" title="SYNC SLIDES" disabled>SYNC</button>
+          </div>
         </div>
       </div>
     </section>
@@ -2575,6 +2590,12 @@ function removeIssue(recordId, key) {
 
 imageDrop.addEventListener('click', () => imageInput.click());
 labelDrop.addEventListener('click', () => labelInput.click());
+[imageDrop, labelDrop].forEach(drop => drop.addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    drop.click();
+  }
+}));
 imageInput.addEventListener('change', e => handleImages(e.target.files));
 labelInput.addEventListener('change', e => handleLabels(e.target.files));
 document.getElementById('excelFilterBtn').addEventListener('click', () => excelFilterInput.click());
@@ -7716,9 +7737,9 @@ function resetAll() {
   galleryColumns = 5;
   imageDrop.classList.remove('loaded');
   labelDrop.classList.remove('loaded');
-  imageDrop.querySelector('strong').textContent = 'SELECT IMAGE';
+  imageDrop.querySelector('strong').textContent = 'SOURCE';
   imageDrop.querySelector('span').textContent = 'JPG / JPEG / PNG';
-  labelDrop.querySelector('strong').textContent = 'SELECT LABEL';
+  labelDrop.querySelector('strong').textContent = 'LABEL';
   labelDrop.querySelector('span').textContent = 'YOLO TXT / COCO JSON / LABELME JSON / KEYPOINT JSON';
   document.getElementById('classInput').value = '';
   runBtn.disabled = true;
