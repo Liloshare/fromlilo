@@ -1561,26 +1561,26 @@
     }
 
     :root {
-      color-scheme: dark;
-      --bg: #050505;
-      --panel: #0a0a09;
-      --text: #f3f0e8;
-      --muted: #9a968c;
-      --line: #2a2926;
-      --soft: #12110f;
-      --ink: #f3f0e8;
-      --accent: #f3f0e8;
-      --accent-2: #a7d7b8;
-      --danger: #e58aa0;
-      --warn: #d8b486;
-      --ok: #a7d7b8;
-      --dark: #050505;
-      --dark-rgb: 5, 5, 5;
-      --radius: 0;
+      color-scheme: light;
+      --bg: #ffffff;
+      --panel: #ffffff;
+      --text: #141044;
+      --muted: #6f7082;
+      --line: #dedee4;
+      --soft: #efeeeb;
+      --ink: #141044;
+      --accent: #2424ff;
+      --accent-2: #207a69;
+      --danger: #bc3655;
+      --warn: #96620b;
+      --ok: #207a69;
+      --dark: #efeeeb;
+      --dark-rgb: 239, 238, 235;
+      --radius: 6px;
     }
 
     body {
-      font-family: "Courier New", Courier, "SFMono-Regular", Consolas, monospace;
+      font-family: Arial, "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
       background: var(--bg);
       color: var(--text);
     }
@@ -1842,6 +1842,46 @@
       opacity: 0.68;
       font-size: 11px;
     }
+
+    /* Reference palette: white, warm gray, navy, and electric blue. */
+    body, button, input, select, textarea { font-family: Arial, "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; letter-spacing: 0; }
+    button, input, select, textarea { font-weight: 400; }
+    h1 { color: var(--accent); font-weight: 500; text-transform: none; }
+    header { padding: 18px 20px; }
+    .panel, .canvas-frame, .meta-table, .box-list, .issues-list,
+    .compare-issue-form, .compare-panel, .class-summary,
+    .panel:hover, .canvas-frame:hover, .compare-panel:hover { box-shadow: none; }
+    .panel-head { background: var(--soft); }
+    .panel-title, .field label, .box-details summary, .feedback-drawer-title,
+    .feedback-mini-meta b, .issue-num, .box-kind { font-weight: 500; }
+    .panel, .drop, .stat, input[type="text"], input[type="number"],
+    select, textarea, button, .class-chip, .box-details { border-radius: 6px; }
+    .drop, .stat { background: var(--soft); }
+    .drop { border-color: #cac9d0; }
+    .stat .num { color: var(--accent); font-weight: 400; font-variant-numeric: tabular-nums; }
+    .stat .label { color: var(--text); font-weight: 400; }
+    .drop:hover, button:hover, .class-chip:hover { background: #f0f0ff; border-color: #aaaaff; }
+    .drop.loaded { background: #eff7f4; border-color: var(--ok); color: var(--text); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+    button.primary:hover { background: #1717d9; border-color: #1717d9; color: white; }
+    button.success { background: #eff7f4; color: var(--ok); border-color: #bad7ce; }
+    .class-chip.active, .stat.active, .stat.filterable:hover,
+    .tool-switch button.active, #overlayModeBtn.active, #imageModeBtn.active,
+    .box-row button.active, .feedback-mini-tools button.active,
+    .feedback-tool-grid button.active { background: #ededff; border-color: var(--accent); color: var(--accent); }
+    button.check.active, .check:has(input:checked) { background: #ededff; border-color: var(--accent); color: var(--accent); font-weight: 500; }
+    .issue-row, button.danger { background: #fff1f4; color: var(--danger); border-color: #edc0cb; }
+    .thumb:hover, .thumb.active { border-color: var(--accent); }
+    .thumb-name, .thumb-order, .pos-counter, .feedback-mini-row { font-weight: 400; }
+    .thumb.bulk-selected { border-color: var(--accent); }
+    .thumb.bulk-selected::after { background: rgba(36,36,255,.14); }
+    .feedback-mini-page { background: var(--soft); }
+    .feedback-mini-page.active { border-color: var(--accent); box-shadow: none; }
+    .class-edit-box { background: var(--panel); box-shadow: 0 16px 48px rgba(20,16,68,.16); }
+    .canvas-bezel { background: var(--panel); color: var(--text); border-color: var(--line); }
+    .bezel-nav { color: var(--accent); background: var(--panel); }
+    .bezel-nav:hover { background: #ededff; }
+    :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   </style>
 </head>
 <body>
