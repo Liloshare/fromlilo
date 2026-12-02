@@ -14,7 +14,8 @@ export default defineConfig({
         legacyBboxQcCurrent: resolve(__dirname, "tools/bboxqc/index.html"),
         legacyToolsApp: resolve(__dirname, "tools/app.html"),
         legacyBboxQc: resolve(__dirname, "tools/bbox-qc/index.html"),
-        legacyBboxQcApp: resolve(__dirname, "tools/bbox-qc/app.html")
+        legacyBboxQcApp: resolve(__dirname, "tools/bbox-qc/app.html"),
+        donsejam: resolve(__dirname, "donsejam/index.html")
       }
     }
   }

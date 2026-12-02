@@ -10,6 +10,9 @@
     "visionqc:manifest": "node scripts/create-visionqc-manifest.js",
     "preview": "vite preview --host 0.0.0.0"
   },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0"
+  },
   "devDependencies": {
     "vite": "^5.4.11"
   }

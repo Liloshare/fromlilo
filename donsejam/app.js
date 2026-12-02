@@ -1,0 +1,230 @@
+// ES module: extras.js runs first (sets window.extras); the data layer is api.js
+// (Supabase; swap api-local.js for the Python server — see README).
+import './extras.js';
+import * as db from './api.js';
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s), app = $('#app'), dock = $('#dock'), sheet = $('#sheet');
+  const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+  const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  const money = n => new Intl.NumberFormat('ko-KR').format(Number(n)||0)+'원';
+  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'여행',stats:'통계'};
+  let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', focusQuick=false, authNote='', recovery=db.isRecoveryUrl();
+  const btn = (action,text,cls='',value='') => `<button type="button" class="${cls}" data-ledger="${action}" data-value="${esc(value)}">${text}</button>`;
+  const sum = rows => rows.reduce((n,r)=>n+(Number(r.amount)||0),0);
+  const monthly = kind => records.filter(r=>r.kind===kind && String(r.date).slice(0,7)===month);
+  const empty = text => `<p class="empty">${text}</p>`;
+  const panel = (title,body,action='') => `<section class="panel"><div class="panel-head"><h2>${title}</h2>${action?`<div class="actions">${action}</div>`:''}</div>${body}</section>`;
+  const monthKey = (y,m) => `${y}-${String(m).padStart(2,'0')}`;
+  const lastDay = mo => { const [y,m]=mo.split('-').map(Number); return new Date(y,m,0).getDate(); };
+  // --- Category emoji: keyword table (first match wins, '기타' last) with a per-user override record kind='categoryIcon' {category, emoji}.
+  const EMOJI=[['마트','🛒'],['생필품','🧴'],['카페','☕'],['커피','☕'],['외식','🍽️'],['식비','🍽️'],['식사','🍽️'],['쇼핑','🛍️'],['문화','🎬'],['여가','🎬'],['경조사','🎁'],['교통','🚌'],['의료','💊'],['미용','💊'],['병원','💊'],['약국','💊'],['자기계발','📚'],['교육','📚'],['데이트','💑'],['간식','🍪'],['숙소','🏨'],['항공','✈️'],['입장권','🎟️'],['투어','🎟️'],['주유','⛽'],['통신','📱'],['보험','🛡️'],['구독','📺'],['관리비','🏠'],['주거','🏠'],['월세','🏠'],['대출','🏦'],['급여','💰'],['근로소득','💰'],['월급','💰'],['이자','📈'],['배당','📈'],['환급','💸'],['캐시백','💸'],['상여','🎉'],['블로그','✍️'],['영상','🎥'],['저축','🐷'],['적금','🐷'],['투자','📊'],['연금','🏛️'],['현금','💵'],['여행','🧳'],['기타','🧾']];
+  const builtinEmoji=(category,kind='expense')=>{const c=String(category||'').trim();for(const [k,e] of EMOJI)if(c.includes(k))return e;return kind==='income'?'💰':'🧾';};
+  function categoryEmoji(category,kind='expense'){const c=String(category||'').trim();const o=records.find(r=>r.kind==='categoryIcon'&&r.category===c&&String(r.emoji||'').trim());return o?String(o.emoji).trim():builtinEmoji(c,kind);}
+  categoryEmoji.builtin=builtinEmoji;
+  window.categoryEmoji=categoryEmoji;
+  const icon=(category,kind)=>`<span class="row-icon" aria-hidden="true">${esc(categoryEmoji(category,kind))}</span>`;
+  const autoTag=r=>r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
+  // Category filter chips: state per list key survives re-renders; categories come from the records themselves.
+  const filters = {};
+  function chips(key,rows){
+    const groups=new Map();
+    for(const r of rows){const c=r.category||'기타';const g=groups.get(c)||{n:0,sum:0};g.n++;g.sum+=Number(r.amount)||0;groups.set(c,g);}
+    const active=new Set([...(filters[key]||[])].filter(c=>groups.has(c)));
+    filters[key]=active;
+    const out=active.size?rows.filter(r=>active.has(r.category||'기타')):rows;
+    if(!rows.length)return {html:'',summary:'',bar:'',rows:out,active};
+    const kind=rows[0]?.kind==='income'?'income':'expense';
+    const chip=(c,label,g,on)=>`<button type="button" class="fchip" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span>${label}</span><small>${g.n}건 · ${money(g.sum)}</small></button>`;
+    const cats=[...groups].sort((a,b)=>b[1].sum-a[1].sum);
+    const summary=`<div class="list-sum"><small>${active.size?[...active].map(esc).join(' · '):'전체'} · ${out.length}건</small><strong>${money(sum(out))}</strong></div>`;
+    const bar=`<div class="fchips" role="group" aria-label="카테고리 필터">${chip('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>chip(c,`<i class="cemoji" aria-hidden="true">${esc(categoryEmoji(c,kind))}</i>${esc(c)}`,g,active.has(c))).join('')}</div>`;
+    return {html:summary+bar,summary,bar,rows:out,active};
+  }
+  function notify(text){ const n=$('#notice'); n.textContent=text; clearTimeout(timer); timer=setTimeout(()=>n.textContent='',4800); }
+  function reset(){ revision++; tripId=''; email=''; records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
+  // Data layer (api.js). Any 401 while signed in drops the session, as the old fetch helper did.
+  async function call(fn){try{return await fn();}catch(e){if(e.status===401&&email)reset();throw e;}}
+  const verbs={POST:(id,data)=>db.createRecord(data),PUT:(id,data)=>db.updateRecord(id,data),DELETE:id=>db.deleteRecord(id)};
+  const clearHash=()=>{if(location.hash)history.replaceState(null,'',location.pathname+location.search);};
+  function loadError(message){app.innerHTML=panel('가계부를 불러오지 못했어요',`<p>${esc(message)}</p>${btn('reload','다시 불러오기','primary')}`);dock.hidden=true;}
+  async function refresh(){ const ver=++revision; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); records=list; render(); }
+  // Several record mutations in a row (e.g. the budget sheet) share one refresh.
+  async function batch(ops){ for(const [method,id,data] of ops) await call(()=>verbs[method](id,data)); try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} }
+  const mutate=(method,id,data)=>batch([[method,id,data]]);
+  const save=(payload,id)=>mutate(id==null?'POST':'PUT',id,payload), remove=id=>mutate('DELETE',id);
+  async function boot(){const bad=db.urlError();if(bad){clearHash();notify(bad);}try{const me=await db.me(); if(!me?.email){reset();return;} email=me.email;await refresh();}catch(e){if(e.status===401)reset();else loadError(e.message);} }
+  function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><div class="kicker">MONEY JOURNAL</div><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p><div class="rings" aria-hidden="true"></div></section><section class="panel auth"><h2>${title}</h2><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button></form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}</section>`;}
+  // Password recovery: opened from the reset mail (hash type=recovery → Supabase signs the user in); set a new password before using the app.
+  function recover(){return `<section class="panel auth"><h2>새 비밀번호 설정</h2><p class="hint">비밀번호 재설정 링크로 들어오셨어요. 새 비밀번호를 정해 주세요.</p><form id="ledger-recover"><label>새 비밀번호<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>새 비밀번호 확인<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label><p class="error" role="alert"></p><button class="primary">비밀번호 바꾸기</button></form>${btn('recover-cancel','취소','text')}</section>`;}
+  function rows(list){return list.length? list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(r=>btn('edit',`${icon(r.category,r.kind)}<span class="details"><b>${esc(r.label||r.category)}</b><small>${esc(r.date)} · ${esc(r.category)}${autoTag(r)}</small></span><strong>${money(r.amount)}</strong><span aria-hidden="true">›</span>`,'txn',r.id)).join(''):empty('아직 기록이 없어요. 첫 내역을 추가해 보세요.');}
+  // --- Recurring defaults: fixed expenses and saving/investment contributions roll into the current/future viewed month once,
+  // copied from the most recent earlier month that has them (auto:true until edited). Past months are never filled.
+  const autoDone=new Set();
+  const recMonth=r=>r.kind==='expense'?String(r.date).slice(0,7):String(r.month||'');
+  const isRecurring=r=>r.kind!=='expense'||r.flow==='fixed';
+  const recKey=r=>`${r.category||''}|${r.label||''}`;
+  function autoSource(kind){const rows=records.filter(r=>r.kind===kind&&isRecurring(r)&&recMonth(r)<month);if(!rows.length)return [];const src=rows.reduce((a,r)=>recMonth(r)>a?recMonth(r):a,'');return rows.filter(r=>recMonth(r)===src);}
+  function autoOps(kind,onlyMissing){
+    const have=records.filter(r=>r.kind===kind&&isRecurring(r)&&recMonth(r)===month);
+    if(have.length&&!onlyMissing)return [];
+    const seen=new Set(have.map(recKey));
+    return autoSource(kind).filter(r=>!seen.has(recKey(r))).map(r=>['POST',null,kind==='expense'
+      ?{kind,flow:'fixed',date:month+'-01',category:r.category,label:r.label,amount:r.amount,...(r.memo?{memo:r.memo}:{}),auto:true}
+      :{kind,month,label:r.label,contribution:r.contribution,gain:0,auto:true}]);
+  }
+  async function autofill(){
+    if(!email||month<todayISO().slice(0,7))return;
+    const ops=[];
+    // Flag a month+kind only when rows are actually posted, so a source added later in the session still rolls over.
+    for(const kind of ['expense','saving','investment']){const k=month+':'+kind;if(autoDone.has(k))continue;const o=autoOps(kind,false);if(!o.length)continue;autoDone.add(k);ops.push(...o);}
+    if(ops.length)await batch(ops);
+  }
+  // --- Inline quick-add row (variable expense / income). State per kind survives re-renders; date resets when the viewed month changes.
+  const quick={};
+  function quickState(kind){const q=quick[kind]||(quick[kind]={});if(q.month!==month){q.month=month;q.date=month===todayISO().slice(0,7)?todayISO():month+'-01';}return q;}
+  function stash(){const f=$('#ledger-quick');if(!f)return;const q=quick[f.dataset.tab]||(quick[f.dataset.tab]={});for(const k of ['date','category','label','amount'])q[k]=f.elements[k].value;}
+  function quickForm(kind){
+    const q=quickState(kind);
+    const cats=[...new Set([...records.filter(r=>r.kind===kind&&(kind!=='expense'||r.flow!=='fixed')).map(r=>r.category),...(kind==='expense'?records.filter(r=>r.kind==='budget').map(r=>r.category):[])].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+    return `<form id="ledger-quick" class="quick" data-tab="${kind}" aria-label="빠른 ${names[kind]} 추가"><input name="date" type="date" required aria-label="날짜" value="${esc(q.date)}"><input name="category" list="quick-cats" required maxlength="80" placeholder="카테고리" aria-label="카테고리" autocomplete="off" value="${esc(q.category||'')}"><datalist id="quick-cats">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist><input name="label" required maxlength="100" placeholder="${kind==='income'?'입금 내역':'무엇에 썼나요?'}" aria-label="내역 이름" value="${esc(q.label||'')}"><input name="amount" type="number" required min="1" step="1" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(q.amount||'')}"><button class="primary add">＋ 추가</button><p class="error" role="alert"></p></form>`;
+  }
+  // --- Budget vs remaining header for the viewed month (spreadsheet '예산 항목 사용' + 일일지출 block).
+  function allowance(remaining){const t=todayISO(),cur=t.slice(0,7);if(month<cur)return '—';const days=lastDay(month);const left=month===cur?days-Number(t.slice(8,10))+1:days;return money(Math.floor(Math.max(0,remaining)/Math.max(1,left)));}
+  function budgetHead(varRows,active){
+    const budgets=records.filter(r=>r.kind==='budget'&&r.month===month), cats=new Set(budgets.map(r=>r.category));
+    if(!budgets.length)return `<div class="budget-line none"><small>이달 예산이 없어요. 예산을 정하면 잔액과 하루 사용 가능액을 알려 드려요.</small></div>`;
+    const sel=active.size?active:null;
+    const limit=sum(sel?budgets.filter(r=>sel.has(r.category)):budgets);
+    if(sel&&!limit)return `<div class="budget-line none"><small>${[...sel].map(esc).join(' · ')} · 예산 미설정</small></div>`;
+    const used=sum(varRows.filter(r=>sel?sel.has(r.category||'기타'):cats.has(r.category)));
+    const other=sel?0:sum(varRows.filter(r=>!cats.has(r.category)));
+    const left=limit-used;
+    return `<div class="budget-line"><span>예산 <b>${money(limit)}</b></span><span>잔액 <b class="${left<0?'neg':''}">${money(left)}</b></span><span class="allow">하루 사용 가능액 <b>${allowance(left)}</b></span>${other>0?`<small>미예산 항목 ${money(other)}</small>`:''}</div>`;
+  }
+  // --- Analysis tab: income split + 12-month trend (shared metrics from extras.js).
+  function analysis(){
+    const M=window.extras?.metrics; if(typeof M!=='function')return panel('분석',empty('분석 모듈을 불러올 수 없어요.'));
+    const m=M(records,month);
+    const parts=[['변동지출',m.variable,'s0'],['고정지출',m.fixed,'s1'],['여행지출',m.travel,'s2'],['저축',m.saving,'s3'],['투자',m.investment,'s4']].filter(p=>p[2]!=='s2'||p[1]>0);
+    const spent=parts.reduce((n,p)=>n+p[1],0), rest=m.income-spent, base=m.income||spent;
+    const pct=v=>base?Math.round(1000*v/base)/10+'%':'—';
+    const segs=[...parts,...(rest>0?[['잔여',rest,'s5']]:[])];
+    const stack=`<div class="stack" role="img" aria-label="수입 배분">${segs.filter(s=>s[1]>0).map(([l,v,c])=>`<i class="${c}" style="width:${100*v/base}%" title="${l} ${pct(v)}"></i>`).join('')}</div>`;
+    const splitRows=segs.map(([l,v,c])=>`<div class="split-row"><i class="dot ${c}"></i><span>${l}</span><small>${pct(v)}</small><strong>${money(v)}</strong></div>`).join('');
+    const note=rest<0?`<p class="muted neg">수입보다 ${money(-rest)} 더 나갔어요.</p>`:!m.income&&spent?`<p class="muted">이달 수입이 없어 지출·저축 비중으로 표시해요.</p>`:'';
+    const split=panel('수입 배분',base?`<div class="list-sum"><small>${m.income?'수입 기준':'지출·저축 합계'}</small><strong>${money(base)}</strong></div>`+stack+splitRows+note:empty('수입과 지출을 기록하면 배분을 볼 수 있어요.'));
+    const y=Number(month.slice(0,4)), mi=Number(month.slice(5,7))-1;
+    const per=Array.from({length:12},(_,i)=>M(records,monthKey(y,i+1)));
+    const series=[['수입','income','t-inc'],['변동지출','variable','t-var'],['고정지출','fixed','t-fix'],['저축','saving','t-sav'],['투자','investment','t-inv']];
+    const any=per.some(r=>series.some(s=>r[s[1]]));
+    const max=Math.max(1,...per.flatMap(r=>series.map(s=>r[s[1]])));
+    const W=360,H=170,L=8,R=8,T=12,B=22,cw=(W-L-R)/12;
+    const x=i=>(L+cw*(i+.5)).toFixed(1), yv=v=>(T+(H-T-B)*(1-Math.max(0,v)/max)).toFixed(1);
+    // Lines stop at the last month that has any record, so empty future months don't read as a drop to zero.
+    const last=Math.max(mi,...per.map((r,i)=>series.some(s=>r[s[1]])?i:-1));
+    const lines=series.map(([,k,c])=>`<polyline class="${c}" points="${per.slice(0,last+1).map((r,i)=>`${x(i)},${yv(r[k])}`).join(' ')}"/>`).join('');
+    const dots=series.map(([,k,c])=>`<circle class="${c}" cx="${x(mi)}" cy="${yv(per[mi][k])}" r="3.5"/>`).join('');
+    const labels=per.map((_,i)=>`<text x="${x(i)}" y="${H-6}" class="${i===mi?'now':''}">${i+1}</text>`).join('');
+    const svg=`<svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${y}년 월별 수입·변동지출·고정지출·저축·투자 추이"><rect class="now-band" x="${(L+cw*mi).toFixed(1)}" y="${T-6}" width="${cw.toFixed(1)}" height="${H-T-B+10}" rx="6"/><line class="axis" x1="${L}" x2="${W-R}" y1="${H-B+2}" y2="${H-B+2}"/>${lines}${dots}${labels}</svg>`;
+    const legend=`<div class="legend">${series.map(([l,,c])=>`<span><i class="${c}"></i>${l}</span>`).join('')}</div>`;
+    const table=`<details class="more"><summary>월별 숫자 보기</summary><div class="table-wrap"><table class="grid"><thead><tr><th>월</th>${series.map(s=>`<th>${s[0]}</th>`).join('')}</tr></thead><tbody>${per.map((r,i)=>`<tr class="${i===mi?'now':''}"><th>${i+1}월</th>${series.map(s=>`<td>${money(r[s[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    return split+panel(`${y}년 월별 추이`,any?svg+legend+table:empty('기록이 쌓이면 월별 추이를 볼 수 있어요.'));
+  }
+  function home(){const exp=monthly('expense'),inc=monthly('income'),varExp=exp.filter(r=>r.flow!=='fixed'),fixedExp=exp.filter(r=>r.flow==='fixed');
+    const M=window.extras?.metrics, m=typeof M==='function'?M(records,month):{income:sum(inc),totalExpense:sum(exp)};
+    const tabs=`<div class="segments" aria-label="가계부 보기">${['expense','income','analysis'].map(k=>`<button type="button" data-ledger="tab" data-value="${k}" aria-pressed="${tab===k}">${names[k]}</button>`).join('')}</div>`;
+    const metric=(label,value)=>`<div><small>${label}</small><strong>${money(value)}</strong></div>`;
+    const hero=`<section class="balance"><div class="rings" aria-hidden="true"></div><div class="kicker">MONTHLY OVERVIEW</div><h2>${{expense:'이번 달 지출',income:'이번 달 수입',analysis:'수입 − 지출 잔액'}[tab]}</h2><div class="total">${money(tab==='expense'?sum(exp):tab==='income'?sum(inc):m.income-m.totalExpense)}</div><div class="metrics">${tab==='expense'?metric('변동 지출',sum(varExp))+metric('고정 지출',sum(fixedExp)):tab==='income'?metric(`${month.slice(0,4)}년 총수입`,sum(records.filter(r=>r.kind==='income'&&String(r.date).startsWith(month.slice(0,4)+'-'))))+`<div><small>이달 입금</small><strong>${inc.length}건</strong></div>`:metric('총수입',m.income)+metric('총지출',m.totalExpense)}</div></section>`;
+    const head=`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>나의 가계부</h1></div><input aria-label="조회 월" class="month" type="month" value="${month}" id="ledger-month"></div>${tabs}${hero}`;
+    if(tab==='analysis')return head+analysis();
+    const kind=tab==='income'?'income':'expense';
+    const filtered=chips('home:'+kind,kind==='income'?inc:varExp);
+    const tools=btn('templates','템플릿','text')+(kind==='expense'?btn('budgets','예산 설정','text'):'');
+    const refill=month>=todayISO().slice(0,7)&&autoSource('expense').length?btn('refill','지난달 기준 다시 채우기','text refill'):'';
+    const fixedHtml=fixedExp.length||refill?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedExp))}</span>${refill}</summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}</details>`:'';
+    const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+quickForm(kind)+rows(filtered.rows)+fixedHtml;
+    return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
+  }
+  function render(keepQuick=false){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
+    if(!keepQuick)stash();
+    app.innerHTML=page==='home'?home():`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    // Keep the first active filter chip visible in its horizontally scrolling strip.
+    for(const strip of app.querySelectorAll('.fchips')){const on=strip.querySelector('.fchip[aria-pressed=true]:not([data-value=""])');if(!on)continue;const s=strip.getBoundingClientRect(),c=on.getBoundingClientRect();if(c.right>s.right)strip.scrollLeft=c.left-s.left-16;}
+    if(focusQuick){focusQuick=false;$('#ledger-quick [name=amount]')?.focus();}
+    autofill().catch(e=>notify(e.message));
+  }
+  function dialog(title,html){sheet.innerHTML=`<div class="panel-head"><h2 id="sheet-title">${title}</h2>${btn('close','닫기','text')}</div>${html}`;if(!sheet.open)sheet.showModal();}
+  // Compact template picker: a pick prefills the inline row (templates themselves are managed in 설정).
+  function templates(){const list=records.filter(r=>r.kind==='template'&&r.target===tab);dialog('템플릿 불러오기',(list.length?`<div class="chips">${list.map(r=>btn('use',`＋ ${esc(r.label)} <small>${money(r.amount)}</small>`,'chip',r.id)).join('')}</div>`:empty('자주 쓰는 내역을 설정에서 등록하면 여기서 바로 불러올 수 있어요.'))+btn('page','설정에서 템플릿 관리 ›','text','settings'));}
+  // Budget sheet: every variable-expense category with its budget for the viewed month, editable in place.
+  let removedBudgets=new Set();
+  const brow=(c,v)=>`<div class="brow" data-cat="${esc(c)}"><b>${esc(c)}</b><input type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" value="${esc(v)}" aria-label="${esc(c)} 예산" placeholder="0">${btn('brow-remove','✕','icon')}</div>`;
+  function budgetSheet(){
+    removedBudgets=new Set();
+    const budgets=records.filter(r=>r.kind==='budget'&&r.month===month);
+    const cats=[...new Set([...budgets.map(r=>r.category),...records.filter(r=>r.kind==='expense'&&r.flow!=='fixed').map(r=>r.category)].filter(Boolean))];
+    const [y,mo]=month.split('-').map(Number);
+    dialog(`${y}년 ${mo}월 예산 설정`,`<form id="ledger-budgets"><p class="muted">카테고리별 월 예산을 정하면 지출 화면에 잔액과 하루 사용 가능액이 보여요. 빈칸이나 0은 예산을 지워요.</p><div id="brows">${cats.map(c=>brow(c,sum(budgets.filter(b=>b.category===c))||'')).join('')}</div><div class="brow new"><input id="bnew-cat" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리"><input id="bnew-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="금액" aria-label="새 카테고리 예산">${btn('brow-add','추가','text')}</div>${mo<12?`<label class="check"><input type="checkbox" name="rest">${y}년 남은 달(${mo+1}~12월)에도 같은 예산 적용</label>`:''}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+  }
+  function editor(kind,r={},copy=false){
+    const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO()});
+    if(extra){
+      const original=kind==='tripCost' && r.id==null ? {tripId:$('#trip-choice')?.value} : r;
+      edit={kind,id:r.id,original,extra:true};
+      dialog(extra.title+(r.id==null?' 추가':' 수정'),`<form id="ledger-entry">${extra.fields}<p class="error" role="alert"></p><button class="primary">저장</button>${r.id==null?'':btn('delete','삭제','danger',r.id)}</form>`);
+      return;
+    }
+    const budget=kind==='budget', target=kind==='template'?(r.target||tab):kind; edit={kind,target,id:copy?null:r.id,original:r}; const input=(label,name,type,v,attrs='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
+    dialog((budget?'예산':kind==='template'?'템플릿':names[kind])+(edit.id==null?' 추가':' 수정'),`<form id="ledger-entry">${input(budget?'예산 월':'날짜',budget?'month':'date',budget?'month':'date',budget?(r.month||month):copy?todayISO():(r.date||(month===todayISO().slice(0,7)?todayISO():month+'-01')),'required')}${budget?'':input('내역 이름','label','text',r.label,'required maxlength="100"')}${input('금액 (원)','amount','number',r.amount,'required min="1" step="1" max="9007199254740991" inputmode="numeric"')}${input('카테고리','category','text',r.category,'required maxlength="80" list="ledger-categories"')}<datalist id="ledger-categories">${[...new Set(records.filter(x=>x.kind===target).map(x=>x.category).filter(Boolean))].map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>${budget?'':`<label>구분<select name="flow"><option value="variable">변동</option><option value="fixed" ${r.flow==='fixed'?'selected':''}>고정</option></select></label>${input('메모 (선택)','memo','text',r.memo,'maxlength="500"')}`}<p class="error" role="alert"></p><button class="primary">저장</button>${edit.id==null?'':btn('delete','삭제','danger',edit.id)}</form>`);}
+  async function act(action,v,el){const r=records.find(x=>String(x.id)===v);switch(action){
+    case 'reload':return boot();case 'close':return sheet.close();case 'auth-mode':signup=!signup;authNote='';return render();
+    case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
+    case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();case 'page':sheet.close();page=v;tripId='';render();window.scrollTo(0,0);return;
+    case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
+    case 'menu':return dialog('전체 메뉴',`<div class="menu-grid">${['settings','travel','stats','saving'].map((k,i)=>btn('page',`<small>0${i+1}</small>${names[k]} <span>↗</span>`,'tile',k)).join('')}</div><div class="account"><small>${esc(email)}</small>${btn('logout','로그아웃','text')}</div>`);
+    case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'templates':return templates();case 'budgets':return budgetSheet();
+    case 'use':{if(!r)return;stash();const q=quickState(r.target);q.category=r.category||'';q.label=r.label||'';q.amount=r.amount??'';sheet.close();if(page!=='home'||tab!==r.target){page='home';tab=r.target;}focusQuick=true;return render(true);}
+    case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt));removedBudgets.delete(cat);c.value='';a.value='';c.focus();return;}
+    case 'brow-remove':{const row=el.closest('.brow');removedBudgets.add(row.dataset.cat);row.remove();return;}
+    case 'refill':{const ops=autoOps('expense',true);if(!ops.length){notify('추가할 고정지출이 없어요.');return;}await batch(ops);notify(`고정지출 ${ops.length}건을 지난달 기준으로 채웠어요.`);return;}
+    case 'delete':if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;await remove(v);sheet.close();notify('삭제했어요.');return;
+    case 'logout':await db.logout();reset();return;
+  }}
+  // Budget sheet save: upsert per category for the viewed month (and the rest of the year if asked); blank/0 or ✕ deletes.
+  function budgetOps(f,fields){
+    const list=[...f.querySelectorAll('.brow[data-cat]')].map(d=>({category:d.dataset.cat,amount:Number(d.querySelector('input').value)||0}));
+    if(list.some(x=>x.amount<0||!Number.isSafeInteger(x.amount)))throw Error('금액을 확인해 주세요.');
+    const [y,mo]=month.split('-').map(Number), months=fields.rest?Array.from({length:13-mo},(_,i)=>monthKey(y,mo+i)):[month], ops=[];
+    for(const mk of months){
+      const existing=records.filter(r=>r.kind==='budget'&&r.month===mk);
+      for(const x of list){
+        const same=existing.filter(b=>b.category===x.category);
+        if(x.amount>0){ if(!same.length)ops.push(['POST',null,{kind:'budget',month:mk,category:x.category,amount:x.amount}]); else if(Number(same[0].amount)!==x.amount){const p={...same[0],amount:x.amount};delete p.id;ops.push(['PUT',same[0].id,p]);} for(const d of same.slice(1))ops.push(['DELETE',d.id]); }
+        else for(const d of same)ops.push(['DELETE',d.id]);
+      }
+      for(const b of existing)if(!list.some(x=>x.category===b.category)&&(mk===month||removedBudgets.has(b.category)))ops.push(['DELETE',b.id]);
+    }
+    return ops;
+  }
+  document.addEventListener('click',async e=>{const b=e.target.closest('[data-ledger]');if(!b)return;if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
+  document.addEventListener('change',e=>{if(e.target.id==='trip-choice'){tripId=e.target.value;render();}if(e.target.id==='ledger-month'){if(/^\d{4}-\d{2}$/.test(e.target.value))month=e.target.value;render();}});
+  // Category icon form (Settings): blank or the built-in emoji removes the override; anything else upserts a categoryIcon record.
+  function iconOps(f){const ops=[];for(const row of f.querySelectorAll('.icon-row')){const c=row.dataset.cat,v=row.querySelector('input').value.trim(),cur=records.find(r=>r.kind==='categoryIcon'&&r.category===c);if(v.length>8)throw Error('아이콘은 이모지 하나만 넣어 주세요.');if(!v||v===builtinEmoji(c,row.dataset.kind)){if(cur)ops.push(['DELETE',cur.id]);}else if(!cur)ops.push(['POST',null,{kind:'categoryIcon',category:c,emoji:v}]);else if(String(cur.emoji).trim()!==v)ops.push(['PUT',cur.id,{kind:'categoryIcon',category:c,emoji:v}]);}return ops;}
+  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-quick','ledger-budgets','ledger-icons','ledger-forgot','ledger-recover'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+    if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
+    else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
+    else if(f.id==='ledger-recover'){if(fields.password.length<8)throw Error('비밀번호는 8자 이상이어야 해요.');if(fields.password!==fields.password2)throw Error('두 비밀번호가 서로 달라요.');await db.updatePassword(fields.password);recovery=false;clearHash();notify('비밀번호를 바꿨어요.');await boot();}
+    else if(f.id==='ledger-quick'){const kind=f.dataset.tab;const payload={kind,date:fields.date,label:fields.label.trim(),category:fields.category.trim(),amount:Number(fields.amount)};if(kind==='expense')payload.flow='variable';if(!payload.label||!payload.category||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date))throw Error('날짜, 카테고리, 내역 이름을 입력해 주세요.');if(!Number.isSafeInteger(payload.amount)||payload.amount<1)throw Error('금액을 확인해 주세요.');
+      // Keep date + category for the next entry; clear label/amount and return focus to the amount field.
+      const kept=[f.elements.label.value,f.elements.amount.value];f.elements.label.value='';f.elements.amount.value='';focusQuick=true;
+      try{await save(payload);}catch(ex){[f.elements.label.value,f.elements.amount.value]=kept;focusQuick=false;throw ex;}
+      notify(`${names[kind]}을 추가했어요.`);}
+    else if(f.id==='ledger-budgets'){const ops=budgetOps(f,fields);await batch(ops);sheet.close();notify(ops.length?'예산을 저장했어요.':'바뀐 내용이 없어요.');}
+    else if(f.id==='ledger-icons'){const ops=iconOps(f);await batch(ops);notify(ops.length?'아이콘을 저장했어요.':'바뀐 내용이 없어요.');}
+    else if(edit.extra){const {kind,id,original}=edit;await save(window.extras.payload(kind,fields,original),id);sheet.close();notify('저장했어요.');}
+    else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
+  }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
+  db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();});
+  boot();
+})();

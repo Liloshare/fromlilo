@@ -1,0 +1,31 @@
+// Supabase-backed data layer (primary target: fromlilo.com/donsejam/).
+// app.js imports this module; Vite bundles @supabase/supabase-js so no CDN is needed.
+// For the local Python server, swap in api-local.js (same exports) — see README.
+import { createClient } from '@supabase/supabase-js';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
+import { createApi } from './api-core.js';
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+});
+
+const impl = createApi(supabase);
+
+export const { me, login, signup, logout, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, request, session } = impl;
+
+/** True when the page was opened from a password-recovery mail (hash carries type=recovery). */
+export function isRecoveryUrl() {
+  return typeof location !== 'undefined' && /(^|[#&?])type=recovery(&|$)/.test(location.hash);
+}
+
+/** Error carried in the URL hash by Supabase (e.g. expired link) → Korean message or ''. */
+export function urlError() {
+  if (typeof location === 'undefined') return '';
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (!h.get('error') && !h.get('error_code')) return '';
+  const code = h.get('error_code') || '';
+  if (code === 'otp_expired' || /expired/i.test(h.get('error_description') || '')) return '링크가 만료됐어요. 다시 요청해 주세요.';
+  return h.get('error_description')?.replace(/\+/g, ' ') || '링크를 처리하지 못했어요.';
+}
+
+export const supportsRecovery = true;
