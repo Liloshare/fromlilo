@@ -25,21 +25,49 @@ import * as db from './api.js';
   window.categoryEmoji=categoryEmoji;
   const icon=(category,kind)=>`<span class="row-icon" aria-hidden="true">${esc(categoryEmoji(category,kind))}</span>`;
   const autoTag=r=>r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
-  // Category filter chips: state per list key survives re-renders; categories come from the records themselves.
-  const filters = {};
-  function chips(key,rows){
+  // Category filter cards: state per list key survives re-renders; categories come from the records themselves.
+  // opts.by groups by something other than category (travel payer); opts.pills renders a compact pill row instead of the card grid.
+  const filters = {}, moreOpen = {};
+  const CARD_LIMIT = 8, CARD_TOP = 7;
+  function chips(key,rows,opts={}){
+    const by=opts.by||(r=>r.category||'기타');
     const groups=new Map();
-    for(const r of rows){const c=r.category||'기타';const g=groups.get(c)||{n:0,sum:0};g.n++;g.sum+=Number(r.amount)||0;groups.set(c,g);}
+    for(const r of rows){const c=by(r);const g=groups.get(c)||{n:0,sum:0};g.n++;g.sum+=Number(r.amount)||0;groups.set(c,g);}
     const active=new Set([...(filters[key]||[])].filter(c=>groups.has(c)));
     filters[key]=active;
-    const out=active.size?rows.filter(r=>active.has(r.category||'기타')):rows;
+    const out=active.size?rows.filter(r=>active.has(by(r))):rows;
     if(!rows.length)return {html:'',summary:'',bar:'',rows:out,active};
     const kind=rows[0]?.kind==='income'?'income':'expense';
-    const chip=(c,label,g,on)=>`<button type="button" class="fchip" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span>${label}</span><small>${g.n}건 · ${money(g.sum)}</small></button>`;
     const cats=[...groups].sort((a,b)=>b[1].sum-a[1].sum);
     const summary=`<div class="list-sum"><small>${active.size?[...active].map(esc).join(' · '):'전체'} · ${out.length}건</small><strong>${money(sum(out))}</strong></div>`;
-    const bar=`<div class="fchips" role="group" aria-label="카테고리 필터">${chip('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>chip(c,`<i class="cemoji" aria-hidden="true">${esc(categoryEmoji(c,kind))}</i>${esc(c)}`,g,active.has(c))).join('')}</div>`;
+    let bar;
+    if(opts.pills){
+      const pill=(c,label,g,on)=>`<button type="button" class="pchip" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span>${label}</span><small>${g.n}건 · ${money(g.sum)}</small></button>`;
+      bar=`<div class="pchips" role="group" aria-label="${esc(opts.label||'필터')}">${pill('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>pill(c,esc(c),g,active.has(c))).join('')}</div>`;
+    } else {
+      const card=(c,label,g,on)=>`<button type="button" class="fcard" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><i class="cemoji" aria-hidden="true">${esc(c?categoryEmoji(c,kind):'∑')}</i><span class="fc-name">${label}</span><strong>${money(g.sum)}</strong><small>${g.n}건</small></button>`;
+      // More than ~8 categories: top 7 by sum (plus any active ones) and a 더보기 card that expands the rest.
+      const open=!!moreOpen[key], tooMany=cats.length>CARD_LIMIT;
+      const shown=tooMany&&!open?cats.filter(([c],i)=>i<CARD_TOP||active.has(c)):cats;
+      const more=tooMany?`<button type="button" class="fcard more" data-ledger="filter-more" data-key="${esc(key)}" aria-expanded="${open}"><i class="cemoji" aria-hidden="true">${open?'−':'＋'}</i><span class="fc-name">${open?'접기':'더보기'}</span><small>${open?'':`${cats.length-shown.length}개 더`}</small></button>`:'';
+      bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${shown.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}${more}</div>`;
+    }
     return {html:summary+bar,summary,bar,rows:out,active};
+  }
+  // --- Monthly goal phrase in the header (kind='goalNote' {month, text}); placeholder when the viewed month has none.
+  const GOAL_PLACEHOLDER='이번달 목표를 써주세요', GOAL_MAX=40;
+  const goalRecord=()=>records.find(r=>r.kind==='goalNote'&&r.month===month);
+  function goalSlot(){const slot=$('#goal-slot');if(!slot)return;if(!email||recovery){slot.innerHTML='';return;}const g=goalRecord(),text=String(g?.text||'').trim();slot.innerHTML=`<button type="button" class="goal-note${text?'':' placeholder'}" data-ledger="goal-edit" title="이번달 목표 (눌러서 수정)" aria-label="이번달 목표">${esc(text||GOAL_PLACEHOLDER)}</button>`;}
+  function goalEdit(){const slot=$('#goal-slot');if(!slot)return;const g=goalRecord();slot.innerHTML=`<input id="goal-input" type="text" maxlength="${GOAL_MAX}" value="${esc(g?.text||'')}" placeholder="${GOAL_PLACEHOLDER}" aria-label="이번달 목표" autocomplete="off" enterkeyhint="done">`;const i=$('#goal-input');i.focus();i.select();}
+  async function goalSave(input){
+    if(input.dataset.done)return;input.dataset.done='1';
+    const text=input.value.trim().slice(0,GOAL_MAX), g=goalRecord();
+    try{
+      if(!text){if(g)await remove(g.id);else goalSlot();}
+      else if(!g)await save({kind:'goalNote',month,text});
+      else if(g.text!==text)await save({kind:'goalNote',month,text},g.id);
+      else goalSlot();
+    }catch(e){goalSlot();notify(e.message);}
   }
   function notify(text){ const n=$('#notice'); n.textContent=text; clearTimeout(timer); timer=setTimeout(()=>n.textContent='',4800); }
   function reset(){ revision++; tripId=''; email=''; records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
@@ -57,7 +85,14 @@ import * as db from './api.js';
   function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><div class="kicker">MONEY JOURNAL</div><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p><div class="rings" aria-hidden="true"></div></section><section class="panel auth"><h2>${title}</h2><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button></form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}</section>`;}
   // Password recovery: opened from the reset mail (hash type=recovery → Supabase signs the user in); set a new password before using the app.
   function recover(){return `<section class="panel auth"><h2>새 비밀번호 설정</h2><p class="hint">비밀번호 재설정 링크로 들어오셨어요. 새 비밀번호를 정해 주세요.</p><form id="ledger-recover"><label>새 비밀번호<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>새 비밀번호 확인<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label><p class="error" role="alert"></p><button class="primary">비밀번호 바꾸기</button></form>${btn('recover-cancel','취소','text')}</section>`;}
-  function rows(list){return list.length? list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(r=>btn('edit',`${icon(r.category,r.kind)}<span class="details"><b>${esc(r.label||r.category)}</b><small>${esc(r.date)} · ${esc(r.category)}${autoTag(r)}</small></span><strong>${money(r.amount)}</strong><span aria-hidden="true">›</span>`,'txn',r.id)).join(''):empty('아직 기록이 없어요. 첫 내역을 추가해 보세요.');}
+  // One-line transaction row: [emoji] [label] [category pill] … [amount]. The row is a div (role=button) so the pill can be its own
+  // button (inline category edit) without nesting buttons; `tag` is extra inline markup (travel payer).
+  const pill=(r,text)=>`<button type="button" class="cat-pill" data-ledger="cat-edit" data-value="${esc(r.id)}" title="카테고리 바꾸기" aria-label="카테고리 ${esc(text)} (눌러서 바꾸기)">${esc(text)}</button>`;
+  function txn(r,kind=r.kind,tag=''){return `<div class="txn" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}">${icon(r.category,kind)}<span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${tag}</span>${pill(r,r.category||'기타')}<strong>${money(r.amount)}</strong></div>`;}
+  const DOW='일월화수목금토';
+  function dayHead(date){const d=String(date||'');const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d);if(!m)return d||'날짜 없음';const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[dt.getDay()]})`;}
+  // Rows grouped under slim date headers (newest day first), so the per-row date line can go.
+  function rows(list){if(!list.length)return empty('아직 기록이 없어요. 첫 내역을 추가해 보세요.');const sorted=list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));let out='',cur=null;for(const r of sorted){const d=String(r.date||'');if(d!==cur){cur=d;out+=`<div class="day-head">${esc(dayHead(d))}</div>`;}out+=txn(r);}return out;}
   // --- Recurring defaults: fixed expenses and saving/investment contributions roll into the current/future viewed month once,
   // copied from the most recent earlier month that has them (auto:true until edited). Past months are never filled.
   const autoDone=new Set();
@@ -146,11 +181,10 @@ import * as db from './api.js';
     const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+quickForm(kind)+rows(filtered.rows)+fixedHtml;
     return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
   }
-  function render(keepQuick=false){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
+  function render(keepQuick=false){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
     if(!keepQuick)stash();
-    app.innerHTML=page==='home'?home():`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
-    // Keep the first active filter chip visible in its horizontally scrolling strip.
-    for(const strip of app.querySelectorAll('.fchips')){const on=strip.querySelector('.fchip[aria-pressed=true]:not([data-value=""])');if(!on)continue;const s=strip.getBoundingClientRect(),c=on.getBoundingClientRect();if(c.right>s.right)strip.scrollLeft=c.left-s.left-16;}
+    app.innerHTML=page==='home'?home():`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    goalSlot();
     if(focusQuick){focusQuick=false;$('#ledger-quick [name=amount]')?.focus();}
     autofill().catch(e=>notify(e.message));
   }
@@ -168,7 +202,7 @@ import * as db from './api.js';
     dialog(`${y}년 ${mo}월 예산 설정`,`<form id="ledger-budgets"><p class="muted">카테고리별 월 예산을 정하면 지출 화면에 잔액과 하루 사용 가능액이 보여요. 빈칸이나 0은 예산을 지워요.</p><div id="brows">${cats.map(c=>brow(c,sum(budgets.filter(b=>b.category===c))||'')).join('')}</div><div class="brow new"><input id="bnew-cat" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리"><input id="bnew-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="금액" aria-label="새 카테고리 예산">${btn('brow-add','추가','text')}</div>${mo<12?`<label class="check"><input type="checkbox" name="rest">${y}년 남은 달(${mo+1}~12월)에도 같은 예산 적용</label>`:''}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
   }
   function editor(kind,r={},copy=false){
-    const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO()});
+    const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO(),records});
     if(extra){
       const original=kind==='tripCost' && r.id==null ? {tripId:$('#trip-choice')?.value} : r;
       edit={kind,id:r.id,original,extra:true};
@@ -182,6 +216,9 @@ import * as db from './api.js';
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();case 'page':sheet.close();page=v;tripId='';render();window.scrollTo(0,0);return;
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
+    case 'filter-more':{const key=el?.dataset.key||'';moreOpen[key]=!moreOpen[key];return render();}
+    case 'goal-edit':return goalEdit();
+    case 'cat-edit':if(r&&el)catEdit(r,el);return;
     case 'menu':return dialog('전체 메뉴',`<div class="menu-grid">${['settings','travel','stats','saving'].map((k,i)=>btn('page',`<small>0${i+1}</small>${names[k]} <span>↗</span>`,'tile',k)).join('')}</div><div class="account"><small>${esc(email)}</small>${btn('logout','로그아웃','text')}</div>`);
     case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'templates':return templates();case 'budgets':return budgetSheet();
     case 'use':{if(!r)return;stash();const q=quickState(r.target);q.category=r.category||'';q.label=r.label||'';q.amount=r.amount??'';sheet.close();if(page!=='home'||tab!==r.target){page='home';tab=r.target;}focusQuick=true;return render(true);}
@@ -207,7 +244,26 @@ import * as db from './api.js';
     }
     return ops;
   }
-  document.addEventListener('click',async e=>{const b=e.target.closest('[data-ledger]');if(!b)return;if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
+  document.addEventListener('click',async e=>{if(e.target.closest('.cat-select,.cat-new'))return;const b=e.target.closest('[data-ledger]');if(!b)return;if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
+  // --- Inline category edit: the row's pill becomes a <select> (categories in use + budget categories + 새 카테고리…); a pick saves at once,
+  // 새 카테고리… swaps in a text input (Enter saves). Escape or focusing elsewhere cancels and re-renders the row.
+  const NEW_CAT='__new__';
+  function catOptions(r){const same=records.filter(x=>x.kind===r.kind).map(x=>x.category), budgets=records.filter(x=>x.kind==='budget').map(x=>x.category);return [...new Set([...same,...budgets].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));}
+  function catEdit(r,el){const cur=r.category||'';const sel=document.createElement('select');sel.className='cat-select';sel.dataset.id=String(r.id);sel.setAttribute('aria-label','카테고리 선택');for(const c of catOptions(r))sel.add(new Option(c,c,false,c===cur));sel.add(new Option('새 카테고리…',NEW_CAT));el.replaceWith(sel);sel.focus();}
+  async function catSave(r,category){const c=String(category||'').trim().slice(0,80);if(!c||c===(r.category||'')){render();return;}const p={...r,category:c};delete p.id;delete p.auto;try{await save(p,r.id);notify('카테고리를 바꿨어요.');}catch(err){notify(err.message);render();}}
+  const catNewInput=id=>{const i=document.createElement('input');i.type='text';i.className='cat-new';i.maxLength=80;i.placeholder='새 카테고리';i.dataset.id=id;i.setAttribute('aria-label','새 카테고리 이름');i.setAttribute('enterkeyhint','done');i.autocomplete='off';return i;};
+  const catRecord=t=>records.find(x=>String(x.id)===t.dataset.id);
+  document.addEventListener('change',async e=>{const t=e.target;if(!t.classList.contains('cat-select')||t.dataset.done)return;const r=catRecord(t);t.dataset.done='1';if(!r){render();return;}if(t.value===NEW_CAT){const i=catNewInput(t.dataset.id);t.replaceWith(i);i.focus();return;}await catSave(r,t.value);});
+  document.addEventListener('keydown',async e=>{const t=e.target;if(!(t instanceof Element))return;
+    if(t.id==='goal-input'){if(e.key==='Enter'){e.preventDefault();await goalSave(t);}else if(e.key==='Escape'){e.preventDefault();t.dataset.done='1';goalSlot();}return;}
+    if(t.classList.contains('cat-new')){if(e.key==='Enter'){e.preventDefault();if(t.dataset.done)return;t.dataset.done='1';const r=catRecord(t);if(r)await catSave(r,t.value);else render();}else if(e.key==='Escape'){e.preventDefault();t.dataset.done='1';render();}return;}
+    if(t.classList.contains('cat-select')&&e.key==='Escape'){e.preventDefault();t.dataset.done='1';render();return;}
+    if(t.classList.contains('txn')&&t.getAttribute('role')==='button'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();t.click();}
+  });
+  document.addEventListener('focusout',e=>{const t=e.target;if(!(t instanceof Element))return;
+    if(t.id==='goal-input'){if(!t.dataset.done)goalSave(t);return;}
+    if(t.classList.contains('cat-select')||t.classList.contains('cat-new')){if(t.dataset.done)return;t.dataset.done='1';if(t.isConnected)render();}
+  });
   document.addEventListener('change',e=>{if(e.target.id==='trip-choice'){tripId=e.target.value;render();}if(e.target.id==='ledger-month'){if(/^\d{4}-\d{2}$/.test(e.target.value))month=e.target.value;render();}});
   // Category icon form (Settings): blank or the built-in emoji removes the override; anything else upserts a categoryIcon record.
   function iconOps(f){const ops=[];for(const row of f.querySelectorAll('.icon-row')){const c=row.dataset.cat,v=row.querySelector('input').value.trim(),cur=records.find(r=>r.kind==='categoryIcon'&&r.category===c);if(v.length>8)throw Error('아이콘은 이모지 하나만 넣어 주세요.');if(!v||v===builtinEmoji(c,row.dataset.kind)){if(cur)ops.push(['DELETE',cur.id]);}else if(!cur)ops.push(['POST',null,{kind:'categoryIcon',category:c,emoji:v}]);else if(String(cur.emoji).trim()!==v)ops.push(['PUT',cur.id,{kind:'categoryIcon',category:c,emoji:v}]);}return ops;}

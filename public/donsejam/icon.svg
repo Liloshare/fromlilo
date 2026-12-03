@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="돈세잼">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#075542"/>
+      <stop offset=".58" stop-color="#0d7457"/>
+      <stop offset="1" stop-color="#60b49a"/>
+    </linearGradient>
+    <linearGradient id="coin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eafff4"/>
+      <stop offset="1" stop-color="#b5efd4"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- coin -->
+  <circle cx="232" cy="288" r="150" fill="#06493a" opacity=".35"/>
+  <circle cx="232" cy="272" r="150" fill="url(#coin)"/>
+  <circle cx="232" cy="272" r="118" fill="none" stroke="#08664e" stroke-width="14" opacity=".9"/>
+  <!-- won sign -->
+  <path d="M152 206 L190 352 L232 240 L274 352 L312 206" fill="none" stroke="#08664e" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M138 266 H326 M150 304 H314" stroke="#08664e" stroke-width="22" stroke-linecap="round"/>
+  <!-- sleepy z -->
+  <path d="M354 96 H430 L354 170 H430" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M440 186 H476 L440 220 H476" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+</svg>

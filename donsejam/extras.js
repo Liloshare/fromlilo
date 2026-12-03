@@ -17,6 +17,9 @@
   const esc0 = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
   const bar = (pct,label='') => `<div class="progress-track" role="img" aria-label="${esc0(label)}${pct.toFixed(1)}%"><div class="progress-fill" style="width:${Math.max(0,Math.min(100,pct))}%"></div></div>`;
   const PALETTE = ['c0','c1','c2','c3'];
+  const ME = '나';
+  const payerOf = r => String(r.payer ?? '').trim() || ME;
+  const mine = rows => rows.filter(r=>payerOf(r)===ME);
   // Month metrics shared by the home 분석 tab and the 통계 page (single source of truth).
   // Approximation: tripCost has no own date, so travel spend is attributed to its trip's departure month.
   function metrics(records, mo) {
@@ -32,14 +35,16 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji}) {
+  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => btn('new','＋ '+label,'text',kind);
     const autoTag = r => r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
     const editRow = (r,label,value) => btn('edit',`<span>${esc(label)}${autoTag(r)}</span><strong>${esc(value)} ›</strong>`,'budget-row',r.id);
     const emoji = typeof categoryEmoji==='function'?categoryEmoji:(window.categoryEmoji||(()=>'🧾'));
-    // Transaction-style row (same markup as Home): fixed-width category emoji, label, category line, amount.
-    const txnRow = (r,kind='expense') => btn('edit',`<span class="row-icon" aria-hidden="true">${esc(emoji(r.category,kind))}</span><span class="details"><b>${esc(r.label||r.category)}</b><small>${esc(r.category)}${autoTag(r)}</small></span><strong>${money(r.amount)}</strong><span aria-hidden="true">›</span>`,'txn',r.id);
+    // One-line transaction row shared with Home (app.js txn); fallback keeps the same shape without the inline category pill.
+    const txnRow = (r,kind='expense',tag='') => typeof txn==='function'?txn(r,kind,tag):`<div class="txn" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}"><span class="row-icon" aria-hidden="true">${esc(emoji(r.category,kind))}</span><span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${tag}</span><span class="cat-pill">${esc(r.category)}</span><strong>${money(r.amount)}</strong></div>`;
+    // Travel payer: optional tripCost.payer; blank/missing counts as '나' (me).
+    const payerTag = r => payerOf(r)===ME?'':`<em class="payer-tag" title="지출자">${esc(payerOf(r))}</em>`;
     const list = (rows,render) => rows.length ? rows.map(render).join('') : empty('아직 등록한 항목이 없어요.');
     const selectMonth = `<label>조회 월<input id="ledger-month" type="month" value="${esc(month)}"></label>`;
     const stat = (label,value,cls='') => `<div class="stat-card ${cls}"><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
@@ -72,19 +77,25 @@
       const costsByTrip = new Map(trips.map(t=>[String(t.id),[]]));
       for(const cost of of('tripCost')) costsByTrip.get(String(cost.tripId))?.push(cost);
       const costs=costsByTrip.get(String(current.id)), all=[...costsByTrip.values()].flat();
-      // Budget rows only appear when a budget was actually set (> 0); otherwise just the actual total.
-      const summary=(budget,actual,extra='')=>budget>0
-        ? cards(stat('실제 비용',money(actual))+stat('예산',money(budget))+stat('예산 − 실제 비용',money(budget-actual),budget-actual<0?'neg':'')+extra)+bar(100*actual/budget,'예산 사용률 ')+`<p class="muted">예산 사용률 ${percent(actual,budget)}</p>`
-        : cards(stat('실제 비용',money(actual))+extra);
+      // Header: 총 지출 (every row) + 내 지출 (payer '나' or missing); budget rows only when a budget was actually set (> 0).
+      const summary=(budget,rows,extra='')=>{const actual=total(rows), me=total(mine(rows));
+        const base=stat('총 지출',money(actual))+stat('내 지출',money(me));
+        return budget>0
+          ? cards(base+stat('예산',money(budget))+stat('예산 − 총 지출',money(budget-actual),budget-actual<0?'neg':'')+extra)+bar(100*actual/budget,'예산 사용률 ')+`<p class="muted">예산 사용률 ${percent(actual,budget)}</p>`
+          : cards(base+extra);};
       const chooser=`<label>여행 선택<select id="trip-choice">${trips.map(t=>`<option value="${esc(t.id)}" ${t===current?'selected':''}>${esc(t.label)} · ${esc(t.date)}</option>`).join('')}</select></label>`;
       const tripHead=`<div class="trip-meta"><small>${esc(current.date)}</small><b>${esc(current.label)}</b></div>`;
-      const picked=pick('travel:'+current.id,costs);
+      // Payer pills (전체 / 나 / others) only when someone other than 나 paid; category cards are built from the payer-filtered rows (AND).
+      const payers=costs.some(r=>payerOf(r)!==ME)?pick('travel-payer:'+current.id,costs,{by:payerOf,pills:true,label:'지출자'}):{bar:'',rows:costs,active:new Set()};
+      const picked=pick('travel:'+current.id,payers.rows);
+      const shown=picked.rows, labels=[...payers.active,...picked.active].map(esc).join(' · ')||'전체';
+      const listHead=costs.length?`<div class="list-sum"><small>${labels} · ${shown.length}건 · 내 지출 ${money(total(mine(shown)))}</small><strong>${money(total(shown))}</strong></div>`:'';
       const anyBudget=trips.some(t=>Number(t.budget)>0);
       const allActual=total(all);
-      const allStats=cards(stat('여행 수',trips.length+'건')+stat('실제 비용',money(allActual))+stat('여행당 평균 비용',money(Math.round(allActual/trips.length)))+(anyBudget?stat('예산',money(total(trips,'budget')))+stat('예산 − 실제 비용',money(total(trips,'budget')-allActual),total(trips,'budget')-allActual<0?'neg':''):''));
+      const allStats=cards(stat('여행 수',trips.length+'건')+stat('총 지출',money(allActual))+stat('내 지출',money(total(mine(all))))+stat('여행당 평균 비용',money(Math.round(allActual/trips.length)))+(anyBudget?stat('예산',money(total(trips,'budget')))+stat('예산 − 총 지출',money(total(trips,'budget')-allActual),total(trips,'budget')-allActual<0?'neg':''):''));
       return panel('여행 목록',chooser,add('trip','여행 추가'))
-        +panel('선택한 여행',tripHead+summary(Number(current.budget)||0,total(costs),stat('비용 건수',costs.length+'건')),btn('edit','여행 수정','text',current.id))
-        +panel('비용 내역',picked.html+list(picked.rows,r=>txnRow(r)),add('tripCost','비용 추가'))
+        +panel('선택한 여행',tripHead+summary(Number(current.budget)||0,costs,stat('비용 건수',costs.length+'건')),btn('edit','여행 수정','text',current.id))
+        +panel('비용 내역',listHead+payers.bar+picked.bar+list(shown,r=>txnRow(r,'expense',payerTag(r))),add('tripCost','비용 추가'))
         +panel('전체 여행 통계',allStats+(all.length?`<h3 class="sub">카테고리별 비용</h3>`+ranked(grouped(all,'category'),allActual):''));
     }
     if (page==='stats') {
@@ -207,7 +218,7 @@
     return '';
   }
   // Share the ledger dialog, mutation path, and error handling with home entries.
-  extras.fields = function(kind,r,{esc,month,today}) {
+  extras.fields = function(kind,r,{esc,month,today,records=[]}) {
     if(!Object.hasOwn(titles,kind))return null;
     const input=(title,key,type,initial,attrs)=>`<label>${title}<input required name="${key}" type="${type}" value="${esc(r[key]??initial)}" ${attrs}></label>`;
     const select=(title,key,options,initial)=>`<label>${title}<select required name="${key}">${options.map(o=>`<option value="${esc(o)}" ${String(r[key]??initial)===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
@@ -216,10 +227,13 @@
     const period=input('기록 월','month','month',month,'');
     const common=text('항목 이름','label');
     const category=text('분류','category');
+    // Travel payer: optional, defaults to 나; datalist offers every payer already used so names stay consistent.
+    const payerList=[...new Set([ME,...records.filter(x=>x.kind==='tripCost').map(payerOf)])];
+    const payer=`<label>지출자<input name="payer" type="text" list="payer-list" maxlength="30" placeholder="${ME}" value="${esc(r.payer??ME)}" autocomplete="off"></label><datalist id="payer-list">${payerList.map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>`;
     let fields;
     switch(kind){
       case 'trip': fields=text('여행 이름','label')+input('출발일','date','date',today,'')+amt('여행 예산','budget',0); break;
-      case 'tripCost': fields=common+category+amt('실제 비용','amount',0); break;
+      case 'tripCost': fields=common+category+amt('실제 비용','amount',0)+payer; break;
       case 'asset': fields=period+common+select('분류','category',ASSET_CATEGORIES,'현금')+amt('월말 평가액','amount',0); break;
       case 'goal': fields=input('목표 연도','year','number',r.year??month.slice(0,4),'min="2000" max="2100" step="1"')+amt('연말목표자산','amount',0); break;
       case 'assetTarget': fields=select('분류','category',ASSET_CATEGORIES,'현금')+input('목표 비중 (%)','percent','number',r.percent??0,'min="0" max="100" step="1"'); break;
@@ -230,6 +244,7 @@
   extras.payload = function(kind,fields,original){
     const data={...original,...fields,kind};delete data.id;delete data.auto;
     for(const k of ['label','category'])if(k in fields && !(data[k]=fields[k].trim()))throw Error('이름과 분류를 확인해 주세요.');
+    if('payer' in fields){const p=String(fields.payer).trim().slice(0,30);if(p&&p!==ME)data.payer=p;else delete data.payer;}
     for(const k of ['amount','budget','contribution','gain','year','percent'])if(k in fields){
       data[k]=Number(fields[k]);
       if(!Number.isSafeInteger(data[k]))throw Error('금액을 확인해 주세요.');
