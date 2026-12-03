@@ -50,17 +50,17 @@ import { createCache, signature } from './api-core.js';
     if(!rows.length)return {html:'',summary:'',bar:'',rows:out,active};
     const kind=rows[0]?.kind==='income'?'income':'expense';
     const cats=[...groups].sort((a,b)=>b[1].sum-a[1].sum);
-    const summary=`<div class="list-sum"><small>${active.size?[...active].map(esc).join(' · '):'전체'} · ${out.length}건</small><strong>${money(sum(out))}</strong></div>`;
+    const summary=active.size?`<div class="list-sum"><small>${[...active].map(esc).join(' · ')} · ${out.length}건</small><strong>${money(sum(out))}</strong></div>`:'';
     let bar;
     if(opts.pills){
       const pill=(c,label,g,on)=>`<button type="button" class="pchip" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span>${label}</span><small>${g.n}건 · ${money(g.sum)}</small></button>`;
       bar=`<div class="pchips" role="group" aria-label="${esc(opts.label||'필터')}">${pill('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>pill(c,esc(c),g,active.has(c))).join('')}</div>`;
     } else {
-      const card=(c,label,g,on)=>`<button type="button" class="fcard" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><i class="cemoji" aria-hidden="true">${esc(c?categoryEmoji(c,kind):'∑')}</i><span class="fc-name">${label}</span><strong>${money(g.sum)}</strong><small>${g.n}건</small></button>`;
+      const card=(c,label,g,on)=>`<button type="button" class="fcard" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span class="fc-top"><i class="cemoji" aria-hidden="true">${esc(c?categoryEmoji(c,kind):'∑')}</i><span class="fc-name">${label}</span></span><span class="fc-sum"><strong>${money(g.sum)}</strong><small>· ${g.n}건</small></span></button>`;
       // More than ~8 categories: top 7 by sum (plus any active ones) and a 더보기 card that expands the rest.
       const open=!!moreOpen[key], tooMany=cats.length>CARD_LIMIT;
       const shown=tooMany&&!open?cats.filter(([c],i)=>i<CARD_TOP||active.has(c)):cats;
-      const more=tooMany?`<button type="button" class="fcard more" data-ledger="filter-more" data-key="${esc(key)}" aria-expanded="${open}"><i class="cemoji" aria-hidden="true">${open?'−':'＋'}</i><span class="fc-name">${open?'접기':'더보기'}</span><small>${open?'':`${cats.length-shown.length}개 더`}</small></button>`:'';
+      const more=tooMany?`<button type="button" class="fcard more" data-ledger="filter-more" data-key="${esc(key)}" aria-expanded="${open}"><span class="fc-top"><i class="cemoji" aria-hidden="true">${open?'−':'＋'}</i><span class="fc-name">${open?'접기':'더보기'}</span></span><span class="fc-sum"><small>${open?'':`${cats.length-shown.length}개 더`}</small></span></button>`:'';
       bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${shown.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}${more}</div>`;
     }
     return {html:summary+bar,summary,bar,rows:out,active};
@@ -137,7 +137,7 @@ import { createCache, signature } from './api-core.js';
     }
   }
   const SPACE='<div class="rings" aria-hidden="true"><svg viewBox="0 0 400 400" width="400" height="400"><g class="orb"><circle cx="200" cy="200" r="72"/><circle cx="200" cy="200" r="114"/><circle cx="200" cy="200" r="158"/></g><path class="moon" d="M236 330a32 32 0 1 1-28-49 26 26 0 0 0 28 49z"/><g class="orbit o1"><circle cx="272" cy="200" r="5" fill-opacity=".7"/></g><g class="orbit o2"><g transform="translate(200,86)"><circle r="7" fill-opacity=".45"/><ellipse rx="14" ry="4" transform="rotate(-24)" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/></g></g><g class="orbit o3"><circle cx="42" cy="200" r="3.5" fill-opacity=".3"/><g transform="translate(300,315)" fill-opacity=".45"><circle r="1.6"/><circle cx="7" cy="-4" r="1.2"/><circle cx="3" cy="7" r="1"/></g></g><g class="orbit o4"><circle cx="200" cy="314" r="9" fill-opacity=".35"/></g><g class="orbit o5"><circle cx="128" cy="200" r="3" fill-opacity=".6"/></g></svg></div>';
-  function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><div class="kicker">MONEY JOURNAL</div><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p>${SPACE}</section><section class="panel auth"><h2>${title}</h2><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button></form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}</section>`;}
+  function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p>${SPACE}</section><section class="panel auth"><h2>${title}</h2><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button></form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}</section>`;}
   // Password recovery: opened from the reset mail (hash type=recovery → Supabase signs the user in); set a new password before using the app.
   function recover(){return `<section class="panel auth"><h2>새 비밀번호 설정</h2><p class="hint">비밀번호 재설정 링크로 들어오셨어요. 새 비밀번호를 정해 주세요.</p><form id="ledger-recover"><label>새 비밀번호<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>새 비밀번호 확인<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label><p class="error" role="alert"></p><button class="primary">비밀번호 바꾸기</button></form>${btn('recover-cancel','취소','text')}</section>`;}
   // One-line transaction row: [emoji] [label] [category pill] … [amount]. The row is a div (role=button) so the pill can be its own
@@ -177,20 +177,20 @@ import { createCache, signature } from './api-core.js';
   function quickForm(kind){
     const q=quickState(kind);
     const cats=[...new Set([...records.filter(r=>r.kind===kind&&(kind!=='expense'||r.flow!=='fixed')).map(r=>r.category),...(kind==='expense'?records.filter(r=>r.kind==='budget').map(r=>r.category):[])].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-    return `<form id="ledger-quick" class="quick" data-tab="${kind}" aria-label="빠른 ${names[kind]} 추가"><input name="date" type="date" required aria-label="날짜" value="${esc(q.date)}"><input name="category" list="quick-cats" required maxlength="80" placeholder="카테고리" aria-label="카테고리" autocomplete="off" value="${esc(q.category||'')}"><datalist id="quick-cats">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist><input name="label" required maxlength="100" placeholder="${kind==='income'?'입금 내역':'무엇에 썼나요?'}" aria-label="내역 이름" value="${esc(q.label||'')}"><input name="amount" type="number" required min="1" step="1" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(q.amount||'')}"><button class="primary add">＋ 추가</button><p class="error" role="alert"></p></form>`;
+    return `<form id="ledger-quick" class="quick" data-tab="${kind}" aria-label="빠른 ${names[kind]} 추가"><input name="date" type="date" required aria-label="날짜" value="${esc(q.date)}"><input name="category" list="quick-cats" required maxlength="80" placeholder="분류" aria-label="카테고리" autocomplete="off" value="${esc(q.category||'')}"><datalist id="quick-cats">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist><input name="label" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(q.label||'')}"><input name="amount" type="number" required min="1" step="1" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(q.amount||'')}"><button class="primary add" aria-label="추가">＋<span class="add-txt"> 추가</span></button><p class="error" role="alert"></p></form>`;
   }
   // --- Budget vs remaining header for the viewed month (spreadsheet '예산 항목 사용' + 일일지출 block).
   function allowance(remaining){const t=todayISO(),cur=t.slice(0,7);if(month<cur)return '—';const days=lastDay(month);const left=month===cur?days-Number(t.slice(8,10))+1:days;return money(Math.floor(Math.max(0,remaining)/Math.max(1,left)));}
   function budgetHead(varRows,active){
     const budgets=records.filter(r=>r.kind==='budget'&&r.month===month), cats=new Set(budgets.map(r=>r.category));
-    if(!budgets.length)return `<div class="budget-line none"><small>이달 예산이 없어요. 예산을 정하면 잔액과 하루 사용 가능액을 알려 드려요.</small></div>`;
+    if(!budgets.length)return `<div class="budget-line none"><small>이달 예산이 없어요</small></div>`;
     const sel=active.size?active:null;
     const limit=sum(sel?budgets.filter(r=>sel.has(r.category)):budgets);
     if(sel&&!limit)return `<div class="budget-line none"><small>${[...sel].map(esc).join(' · ')} · 예산 미설정</small></div>`;
     const used=sum(varRows.filter(r=>sel?sel.has(r.category||'기타'):cats.has(r.category)));
     const other=sel?0:sum(varRows.filter(r=>!cats.has(r.category)));
     const left=limit-used;
-    return `<div class="budget-line"><span>예산 <b>${money(limit)}</b></span><span>잔액 <b class="${left<0?'neg':''}">${money(left)}</b></span><span class="allow">하루 사용 가능액 <b>${allowance(left)}</b></span>${other>0?`<small>미예산 항목 ${money(other)}</small>`:''}</div>`;
+    return `<div class="budget-line"><span>예산 <b>${money(limit)}</b></span><span>잔액 <b class="${left<0?'neg':''}">${money(left)}</b></span><span class="allow">하루 <b>${allowance(left)}</b></span>${other>0?`<span class="other">미예산 <b>${money(other)}</b></span>`:''}</div>`;
   }
   // --- Analysis tab: income split + 12-month trend (shared metrics from extras.js).
   function analysis(){
@@ -225,8 +225,8 @@ import { createCache, signature } from './api-core.js';
     const M=window.extras?.metrics, m=typeof M==='function'?M(records,month):{income:sum(inc),totalExpense:sum(exp)};
     const tabs=`<div class="segments" aria-label="가계부 보기">${['expense','income','analysis'].map(k=>`<button type="button" data-ledger="tab" data-value="${k}" aria-pressed="${tab===k}">${names[k]}</button>`).join('')}</div>`;
     const metric=(label,value)=>`<div><small>${label}</small><strong>${money(value)}</strong></div>`;
-    const hero=`<section class="balance">${SPACE}<div class="kicker">MONTHLY OVERVIEW</div><h2>${{expense:'이번 달 지출',income:'이번 달 수입',analysis:'수입 − 지출 잔액'}[tab]}</h2><div class="total">${money(tab==='expense'?sum(exp):tab==='income'?sum(inc):m.income-m.totalExpense)}</div><div class="metrics">${tab==='expense'?metric('변동 지출',sum(varExp))+metric('고정 지출',sum(fixedExp)):tab==='income'?metric(`${month.slice(0,4)}년 총수입`,sum(records.filter(r=>r.kind==='income'&&String(r.date).startsWith(month.slice(0,4)+'-'))))+`<div><small>이달 입금</small><strong>${inc.length}건</strong></div>`:metric('총수입',m.income)+metric('총지출',m.totalExpense)}</div></section>`;
-    const head=`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>나의 가계부</h1></div><input aria-label="조회 월" class="month" type="month" value="${month}" id="ledger-month"></div>${tabs}${hero}`;
+    const hero=`<section class="balance">${SPACE}<h2>${{expense:'이번 달 지출',income:'이번 달 수입',analysis:'수입 − 지출 잔액'}[tab]}</h2><div class="total">${money(tab==='expense'?sum(exp):tab==='income'?sum(inc):m.income-m.totalExpense)}</div><div class="metrics">${tab==='expense'?metric('변동 지출',sum(varExp))+metric('고정 지출',sum(fixedExp)):tab==='income'?metric(`${month.slice(0,4)}년 총수입`,sum(records.filter(r=>r.kind==='income'&&String(r.date).startsWith(month.slice(0,4)+'-'))))+`<div><small>이달 입금</small><strong>${inc.length}건</strong></div>`:metric('총수입',m.income)+metric('총지출',m.totalExpense)}</div></section>`;
+    const head=`<div class="headline"><div><h1>나의 가계부</h1></div><input aria-label="조회 월" class="month" type="month" value="${month}" id="ledger-month"></div>${tabs}${hero}`;
     if(tab==='analysis')return head+analysis();
     const kind=tab==='income'?'income':'expense';
     const filtered=chips('home:'+kind,kind==='income'?inc:varExp);
@@ -238,7 +238,7 @@ import { createCache, signature } from './api-core.js';
   }
   function render(keepQuick=false){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
     if(!keepQuick)stash();
-    app.innerHTML=page==='home'?home():`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn,sheets}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    app.innerHTML=page==='home'?home():`<div class="headline"><div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn,sheets}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
     goalSlot();
     if(focusQuick){focusQuick=false;$('#ledger-quick [name=amount]')?.focus();}
     autofill().catch(e=>notify(e.message));

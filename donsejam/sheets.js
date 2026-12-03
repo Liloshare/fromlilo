@@ -1,12 +1,13 @@
 // Google Sheets sync (ES module). Pure mapping/export helpers are exported for tests
 // (node, mocked fetch); the browser-only part (token, toast, auto sync) lives in init().
-// The OAuth access token only ever lives in memory + sessionStorage; Supabase stores one
-// record kind='sheetLink' {spreadsheetId, title, lastSyncAt, autoSync}. Tokens are never logged.
+// The OAuth access token only ever lives in memory + localStorage (≤1 h, this browser only); Supabase stores one
+// record kind='sheetLink' {spreadsheetId, title, lastSyncAt, autoSync, loginHint}. Tokens are never logged.
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { layoutRequests, COMPUTED_TITLES } from './sheets-layout.js';
 export { COMPUTED_TITLES };
 
-export const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+// userinfo.email (non-sensitive) lets us remember which Google account consented → login_hint for silent re-auth.
+export const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email';
 export const SHEET_TITLE = '돈세잼 가계부';
 export const API = 'https://sheets.googleapis.com/v4/spreadsheets';
 export const GIS_SRC = 'https://accounts.google.com/gsi/client';
@@ -126,17 +127,17 @@ export async function fullExport(spreadsheetId, records, opts) {
 
 // ---------------------------------------------------------------------------------------------
 // Browser runtime: token (GIS token model), settings panel, actions, toast, debounced auto sync.
-const state = { ctx: null, token: null, busy: '', gisFailed: false, pending: new Set(), timer: 0, toast: null, gisSrc: GIS_SRC, tokenClient: null };
+const state = { ctx: null, token: null, busy: '', gisFailed: false, pending: new Set(), timer: 0, toast: null, gisSrc: GIS_SRC, tokenClient: null, loginToasted: false, silentFailed: false };
 const esc = v => str(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => Date.now();
 function loadToken() {
   if (state.token) return state.token;
-  try { const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null'); if (t?.access_token && t.expires_at > now() + 30000) state.token = t; } catch { /* ignore */ }
+  try { const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || 'null'); if (t?.access_token && t.expires_at > now() + 30000) state.token = t; } catch { /* ignore */ }
   return state.token;
 }
-function storeToken(t) { state.token = t; try { if (t) sessionStorage.setItem(TOKEN_KEY, JSON.stringify(t)); else sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
+function storeToken(t) { state.token = t; try { sessionStorage.removeItem(TOKEN_KEY); if (t) localStorage.setItem(TOKEN_KEY, JSON.stringify(t)); else localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
 export function validToken() { const t = loadToken(); return t && t.expires_at > now() + 30000 ? t.access_token : null; }
-export function reset() { storeToken(null); state.pending.clear(); clearTimeout(state.timer); hideToast(); }
+export function reset() { storeToken(null); state.pending.clear(); clearTimeout(state.timer); hideToast(); state.loginToasted = false; state.silentFailed = false; }
 // Load the GIS script on first use only (the app never talks to Google until the user asks).
 function loadGis() {
   if (globalThis.google?.accounts?.oauth2) return Promise.resolve();
@@ -148,20 +149,55 @@ function loadGis() {
     s.onerror = fail; document.head.appendChild(s);
   });
 }
-// Interactive token request (opens Google's popup); must be triggered from a user gesture.
-async function requestToken() {
+// Token request through GIS. `silent` = prompt:'' + login_hint (the Google account that consented at link time):
+// with an existing consent Google auto-selects that account and the popup closes by itself, no login screen.
+// Without a user gesture the popup cannot open (error popup_failed_to_open) → the caller falls back to one toast.
+// Both paths store the token (memory + localStorage) and remember the account email as login_hint.
+async function requestToken({ silent = false, hint = link()?.loginHint || '' } = {}) {
   await loadGis();
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, token) => { if (settled) return; settled = true; clearTimeout(watchdog); err ? reject(err) : resolve(token); };
     const done = resp => {
-      if (!resp?.access_token) return reject(Error('구글 로그인이 취소됐어요.'));
+      if (!resp?.access_token) return finish(Error(silent ? 'silent' : '구글 로그인이 취소됐어요.'));
       storeToken({ access_token: resp.access_token, expires_at: now() + (Number(resp.expires_in) || 3600) * 1000 });
-      resolve(resp.access_token);
+      state.silentFailed = false;
+      rememberHint(resp).catch(() => {});
+      finish(null, resp.access_token);
     };
+    // Safety net: a request that never calls back (popup left open and forgotten) must not hang the sync queue forever.
+    const watchdog = setTimeout(() => finish(Error(silent ? 'silent' : '구글 로그인을 완료하지 못했어요.')), 90000);
     try {
-      state.tokenClient = globalThis.google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: SCOPE, callback: done, error_callback: e => reject(Error(e?.type === 'popup_closed' ? '구글 로그인 창이 닫혔어요.' : '구글 로그인을 완료하지 못했어요.')) });
+      const cfg = { client_id: GOOGLE_CLIENT_ID, scope: SCOPE, callback: done, error_callback: e => finish(Error(silent ? 'silent' : e?.type === 'popup_closed' ? '구글 로그인 창이 닫혔어요.' : '구글 로그인을 완료하지 못했어요.')) };
+      if (hint) cfg.login_hint = hint;
+      state.tokenClient = globalThis.google.accounts.oauth2.initTokenClient(cfg);
       state.tokenClient.requestAccessToken({ prompt: '' });
-    } catch { reject(Error('구글 로그인을 시작하지 못했어요.')); }
+    } catch { finish(Error(silent ? 'silent' : '구글 로그인을 시작하지 못했어요.')); }
   });
+}
+// After a consent, keep the Google account email (login_hint) in the sheetLink record so later sessions can get a
+// token silently. Looked up from the userinfo endpoint with the token we just got; failures are harmless.
+async function rememberHint(resp) {
+  const l = link(); if (!l || l.loginHint) return;
+  let email = resp?.login_hint || '';
+  if (!email) {
+    try {
+      const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + resp.access_token } });
+      if (r.ok) email = (await r.json())?.email || '';
+    } catch { /* ignore */ }
+  }
+  if (email && link() && !link().loginHint) await saveLink({ loginHint: email }, link().id);
+}
+// Silent first: with a stored login_hint try the hinted request; fall back to the interactive popup only when allowed.
+async function getToken(interactive) {
+  const t = validToken(); if (t) return t;
+  const hint = link()?.loginHint || '';
+  if (hint && !state.silentFailed) {
+    try { return await requestToken({ silent: true, hint }); }
+    catch { state.silentFailed = true; }
+  }
+  if (!interactive) return null;
+  return requestToken({ silent: false, hint });
 }
 const link = () => state.ctx?.records().find(r => r.kind === 'sheetLink') || null;
 function fmtTime(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
@@ -188,13 +224,19 @@ function toast(text, action, label) {
 }
 function hideToast() { state.toast?.remove(); state.toast = null; }
 async function withToken(interactive, fn) {
-  let token = validToken();
-  if (!token) { if (!interactive) return null; token = await requestToken(); }
+  let token = await getToken(interactive);
+  if (!token) return null;
   try { return await fn(token); }
   catch (e) {
-    if (e.status === 401) { storeToken(null); if (interactive) { token = await requestToken(); return fn(token); } }
+    if (e.status === 401) { storeToken(null); state.silentFailed = false; token = await getToken(interactive); if (token) return fn(token); return null; }
     throw e;
   }
+}
+// One non-blocking login toast per session: a change made without a usable Google session must not nag on every edit.
+function loginToast() {
+  if (state.loginToasted) return;
+  state.loginToasted = true;
+  toast('구글 로그인이 필요해요', 'sheets-sync-now', '로그인');
 }
 function fail(e) {
   const c = state.ctx; if (!c) return;
@@ -217,9 +259,10 @@ async function connect() {
   const c = state.ctx; if (link()) return;
   setBusy('구글 시트를 만드는 중…');
   try {
-    const token = await requestToken();
+    const token = await requestToken({ silent: false });
     const made = await createSpreadsheet({ token });
     await saveLink({ spreadsheetId: made.spreadsheetId, title: made.title, lastSyncAt: null });
+    rememberHint({ access_token: token }).catch(() => {});
     setBusy('내역을 내보내는 중…');
     const l = link(); await pushTabs(l.spreadsheetId, c.records(), TAB_TITLES, { token });
     setBusy('요약 탭과 차트를 만드는 중…');
@@ -235,9 +278,10 @@ export async function linkExisting(input) {
   if (link()) throw Error('이미 연동된 시트가 있어요. 먼저 연동을 해제해 주세요.');
   setBusy('시트를 확인하는 중…');
   try {
-    const token = await requestToken();
+    const token = await requestToken({ silent: false });
     const info = await ensureTabs(id, { token });
     await saveLink({ spreadsheetId: id, title: info.title || SHEET_TITLE, lastSyncAt: null });
+    rememberHint({ access_token: token }).catch(() => {});
     const l = link(); await pushTabs(id, c.records(), TAB_TITLES, { token });
     setBusy('요약 탭과 차트를 만드는 중…');
     await applyLayout(id, c.records(), { token });
@@ -251,7 +295,7 @@ export async function act(action, value) {
     case 'sheets-connect': try { await connect(); } catch (e) { c.render(); fail(e); } return;
     case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">연결할 구글 시트의 주소(URL)나 ID를 붙여 넣어 주세요. 없는 탭은 자동으로 만들고, 기존 탭의 내용은 내보내기 때 덮어써요. 월별요약·자산현황·변동지출분석 탭은 전체 내보내기마다 새로 만들어져요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
     case 'sheets-export': try { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); } catch (e) { fail(e); } return;
-    case 'sheets-sync-now': hideToast(); try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
+    case 'sheets-sync-now': hideToast(); state.silentFailed = false; try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
     case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }
     case 'sheets-autosync': { const l = link(); if (!l) return; await saveLink({ autoSync: value === 'on' }, l.id); c.notify(value === 'on' ? '자동 동기화를 켰어요.' : '자동 동기화를 꺼뒀어요.'); return; }
     case 'sheets-toast-close': return hideToast();
@@ -266,7 +310,7 @@ export async function flush() {
   if (state.busy) { schedule(); return; }
   const tabs = [...state.pending];
   const r = await withToken(false, token => pushTabs(l.spreadsheetId, c.records(), tabs, { token }));
-  if (!r) { toast('구글 시트에 반영할 변경이 있어요. 구글 로그인이 필요해요.', 'sheets-sync-now', '지금 동기화'); return; }
+  if (!r) { loginToast(); return; }
   for (const t of tabs) state.pending.delete(t);
   await saveLink({ lastSyncAt: new Date().toISOString() }, l.id);
 }
@@ -275,6 +319,9 @@ export function onChanged(kind) {
   const l = link(); if (!l || l.autoSync === false) return;
   const tabs = tabsFor(kind); if (!tabs.length) return;
   for (const t of tabs) state.pending.add(t);
+  // Ask for the token now, while the user's click is still a fresh activation (popups are blocked from a timer):
+  // silent with login_hint when the link remembers the account; otherwise just the once-per-session toast.
+  if (!validToken() && !state.busy) { if (l.loginHint && !state.silentFailed) getToken(false).then(t => { if (!t) loginToast(); }).catch(() => {}); else loginToast(); }
   schedule();
 }
 // ctx: {records(), quiet(payload,id) (save without a full reload), remove(id), notify, dialog, render}
@@ -282,5 +329,5 @@ export function init(ctx) {
   state.ctx = ctx;
   window.addEventListener('don:changed', e => onChanged(e.detail?.kind));
   // Test/diagnostic hooks only; nothing here exposes the token.
-  window.donSheets = { get pending() { return [...state.pending]; }, set gisSrc(v) { state.gisSrc = v; }, get gisFailed() { return state.gisFailed; }, tabsFor, exportPlan, parseSpreadsheetId, flush };
+  window.donSheets = { get pending() { return [...state.pending]; }, set gisSrc(v) { state.gisSrc = v; }, get gisFailed() { return state.gisFailed; }, get loginToasted() { return state.loginToasted; }, get silentFailed() { return state.silentFailed; }, tabsFor, exportPlan, parseSpreadsheetId, flush, getToken };
 }
