@@ -3,6 +3,8 @@
 // The OAuth access token only ever lives in memory + sessionStorage; Supabase stores one
 // record kind='sheetLink' {spreadsheetId, title, lastSyncAt, autoSync}. Tokens are never logged.
 import { GOOGLE_CLIENT_ID } from './config.js';
+import { layoutRequests, COMPUTED_TITLES } from './sheets-layout.js';
+export { COMPUTED_TITLES };
 
 export const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 export const SHEET_TITLE = '돈세잼 가계부';
@@ -50,7 +52,8 @@ export const TAB_TITLES = TABS.map(t => t.title);
 export const tabsFor = kind => TABS.filter(t => t.kinds.includes(kind)).map(t => t.title);
 export const tabValues = (title, records) => { const t = TABS.find(x => x.title === title); return t ? [t.header, ...t.rows(records)] : null; };
 const quote = title => `'${title.replace(/'/g, "''")}'`;
-// Full export plan for the given tabs: clear each tab, then write header + rows from A1 (USER_ENTERED keeps numbers numeric).
+// Full export plan for the given tabs: clear each tab, then write header + rows from A1. Values go in RAW so
+// dates/months stay text ("2030-05-04") — the computed tabs match them with SUMIFS text keys; numbers stay numeric.
 export function exportPlan(records, titles = TAB_TITLES) {
   const tabs = titles.filter(t => TAB_TITLES.includes(t));
   return { clear: tabs.map(t => `${quote(t)}!A:Z`), data: tabs.map(t => ({ range: `${quote(t)}!A1`, values: tabValues(t, records) })) };
@@ -94,14 +97,31 @@ export async function ensureTabs(spreadsheetId, opts) {
   if (missing.length) await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}:batchUpdate`, { ...opts, method: 'POST', body: { requests: missing.map(t => ({ addSheet: { properties: { title: t.title, gridProperties: { frozenRowCount: 1 } } } })) } });
   return { title: meta.properties?.title || '', added: missing.map(t => t.title) };
 }
-// Export the given tabs: one batchClear, then one batchUpdate (USER_ENTERED).
+// Export the given tabs: one batchClear, then one batchUpdate (RAW).
 export async function pushTabs(spreadsheetId, records, titles, opts) {
   const plan = exportPlan(records, titles);
   if (!plan.data.length) return plan;
   const base = `/${encodeURIComponent(spreadsheetId)}/values`;
   await sheetsRequest(`${base}:batchClear`, { ...opts, method: 'POST', body: { ranges: plan.clear } });
-  await sheetsRequest(`${base}:batchUpdate`, { ...opts, method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: plan.data } });
+  await sheetsRequest(`${base}:batchUpdate`, { ...opts, method: 'POST', body: { valueInputOption: 'RAW', data: plan.data } });
   return plan;
+}
+// Computed tabs (월별요약 · 자산현황 · 변동지출분석) + raw tab styling, in one batchUpdate. Reads the current
+// {title, sheetId} list first so a previous export's computed tabs are deleted and rebuilt (charts included).
+export async function applyLayout(spreadsheetId, records, opts, now = new Date()) {
+  const meta = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`, opts);
+  const sheets = (meta.sheets || []).map(s => ({ title: s.properties?.title, sheetId: s.properties?.sheetId }));
+  const rawColumns = Object.fromEntries(TABS.map(t => [t.title, t.header.length]));
+  const requests = layoutRequests({ sheets, records, rawColumns, now });
+  await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}:batchUpdate`, { ...opts, method: 'POST', body: { requests } });
+  return requests.length;
+}
+// Full export = make sure the raw tabs exist → write their rows → rebuild the computed tabs.
+export async function fullExport(spreadsheetId, records, opts) {
+  const info = await ensureTabs(spreadsheetId, opts);
+  await pushTabs(spreadsheetId, records, TAB_TITLES, opts);
+  const layout = await applyLayout(spreadsheetId, records, opts);
+  return { ...info, layout };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -186,7 +206,7 @@ async function exportAll(interactive = true) {
   const c = state.ctx, l = link(); if (!l) throw Error('먼저 구글 시트를 연동해 주세요.');
   setBusy('전체 내보내기 중…');
   try {
-    const r = await withToken(interactive, async token => { await ensureTabs(l.spreadsheetId, { token }); return pushTabs(l.spreadsheetId, c.records(), TAB_TITLES, { token }); });
+    const r = await withToken(interactive, token => fullExport(l.spreadsheetId, c.records(), { token }));
     if (!r) return false;
     state.pending.clear();
     await saveLink({ lastSyncAt: new Date().toISOString() }, l.id);
@@ -202,8 +222,10 @@ async function connect() {
     await saveLink({ spreadsheetId: made.spreadsheetId, title: made.title, lastSyncAt: null });
     setBusy('내역을 내보내는 중…');
     const l = link(); await pushTabs(l.spreadsheetId, c.records(), TAB_TITLES, { token });
+    setBusy('요약 탭과 차트를 만드는 중…');
+    await applyLayout(l.spreadsheetId, c.records(), { token });
     await saveLink({ lastSyncAt: new Date().toISOString() }, l.id);
-    c.notify('구글 시트를 만들고 내역을 내보냈어요.');
+    c.notify('구글 시트를 만들고 내역과 요약 탭을 내보냈어요.');
   } finally { setBusy(''); }
 }
 // '기존 시트 연결': validate by reading the title, add missing tabs, save link, full export.
@@ -217,6 +239,8 @@ export async function linkExisting(input) {
     const info = await ensureTabs(id, { token });
     await saveLink({ spreadsheetId: id, title: info.title || SHEET_TITLE, lastSyncAt: null });
     const l = link(); await pushTabs(id, c.records(), TAB_TITLES, { token });
+    setBusy('요약 탭과 차트를 만드는 중…');
+    await applyLayout(id, c.records(), { token });
     await saveLink({ lastSyncAt: new Date().toISOString() }, l.id);
     c.notify(`'${info.title}' 시트에 연결하고 내역을 내보냈어요.`);
   } finally { setBusy(''); }
@@ -225,7 +249,7 @@ export async function act(action, value) {
   const c = state.ctx; if (!c) return;
   switch (action) {
     case 'sheets-connect': try { await connect(); } catch (e) { c.render(); fail(e); } return;
-    case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">연결할 구글 시트의 주소(URL)나 ID를 붙여 넣어 주세요. 없는 탭은 자동으로 만들고, 기존 탭의 내용은 내보내기 때 덮어써요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
+    case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">연결할 구글 시트의 주소(URL)나 ID를 붙여 넣어 주세요. 없는 탭은 자동으로 만들고, 기존 탭의 내용은 내보내기 때 덮어써요. 월별요약·자산현황·변동지출분석 탭은 전체 내보내기마다 새로 만들어져요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
     case 'sheets-export': try { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); } catch (e) { fail(e); } return;
     case 'sheets-sync-now': hideToast(); try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
     case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }

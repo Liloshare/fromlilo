@@ -57,6 +57,72 @@ export function translate(error, context = '') {
   return fail(GENERIC, status || 500, error);
 }
 
+/** Cheap change detector for a records list: length + FNV-1a over the JSON. Same data → same string. */
+export function signature(list) {
+  const s = JSON.stringify(list);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return list.length + ':' + (h >>> 0).toString(36);
+}
+
+/**
+ * Per-user snapshot of the records list for stale-while-revalidate boot (render from the last
+ * list immediately, then refresh in the background). IndexedDB when available, localStorage
+ * otherwise; a localStorage pointer remembers which user the snapshot belongs to so boot can
+ * decide synchronously. Never holds more than one user's data: save() replaces, clear() wipes.
+ */
+export const CACHE_DB = 'donsejam-cache', CACHE_STORE = 'snapshots', CACHE_USER_KEY = 'don:cacheUser', CACHE_LS_PREFIX = 'don:snapshot:';
+export function createCache(env = {}) {
+  const idb = env.indexedDB !== undefined ? env.indexedDB : (typeof indexedDB !== 'undefined' ? indexedDB : null);
+  const ls = env.localStorage !== undefined ? env.localStorage : (typeof localStorage !== 'undefined' ? localStorage : null);
+  const safe = fn => { try { return fn(); } catch { return undefined; } };
+  let dbp;
+  function open() {
+    if (!idb) return Promise.resolve(null);
+    return dbp || (dbp = new Promise(resolve => {
+      try {
+        const req = idb.open(CACHE_DB, 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore(CACHE_STORE); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = req.onblocked = () => resolve(null);
+      } catch { resolve(null); }
+    }));
+  }
+  function tx(mode, run) {
+    return open().then(d => d ? new Promise(resolve => {
+      try {
+        const t = d.transaction(CACHE_STORE, mode), store = t.objectStore(CACHE_STORE), req = run(store);
+        t.oncomplete = () => resolve(req && 'result' in req ? req.result : true);
+        t.onerror = t.onabort = () => resolve(undefined);
+      } catch { resolve(undefined); }
+    }) : null);
+  }
+  const lastUser = () => safe(() => ls?.getItem(CACHE_USER_KEY)) || '';
+  async function load(user) {
+    if (!user || lastUser() !== user) return null;
+    let snap = await tx('readonly', s => s.get(user));
+    if (snap === null) snap = safe(() => JSON.parse(ls?.getItem(CACHE_LS_PREFIX + user) || 'null'));
+    return snap && snap.user === user && Array.isArray(snap.records) ? snap : null;
+  }
+  async function save(user, records) {
+    if (!user || !Array.isArray(records)) return false;
+    const snap = { user, records, ts: Date.now() };
+    const prev = lastUser();
+    if (prev && prev !== user) await clear();
+    safe(() => ls?.setItem(CACHE_USER_KEY, user));
+    const ok = await tx('readwrite', s => { s.clear(); s.put(snap, user); });
+    if (ok === null) return !!ls && !!safe(() => { ls.setItem(CACHE_LS_PREFIX + user, JSON.stringify(snap)); return true; });
+    return !!ok;
+  }
+  async function clear() {
+    const prev = lastUser();
+    safe(() => { ls?.removeItem(CACHE_USER_KEY); if (prev) ls?.removeItem(CACHE_LS_PREFIX + prev); });
+    await tx('readwrite', s => s.clear());
+    return true;
+  }
+  return { lastUser, load, save, clear };
+}
+
 /**
  * Build the API surface from a supabase-js client.
  * All functions are async and either resolve with app-shaped data or throw Error{message, status}.

@@ -1,0 +1,216 @@
+// Pure builders for the computed Google Sheets tabs (월별요약 · 자산현황 · 변동지출분석): formulas,
+// formats, conditional formats and charts as spreadsheets.batchUpdate requests. No network, no DOM —
+// sheets.js feeds it the spreadsheet's {title → sheetId} map and the records; tests call it directly.
+// Convention (mirrors the user's workbook): yellow = manual input, grey = auto-calculated, dark grey =
+// totals, mint header rows. Everything is a live formula over the 7 raw tabs; the year lives in 월별요약!B2.
+export const SUMMARY = '월별요약', ASSETS = '자산현황', VARIABLE = '변동지출분석';
+export const COMPUTED_TITLES = [SUMMARY, ASSETS, VARIABLE];
+// Fixed sheetIds let the fill requests reference the tabs added earlier in the same batchUpdate; when a
+// previous export's tabs still hold those ids (they are deleted in the same batch) we step to a fresh block.
+export function computedIds(sheets = []) {
+  const used = new Set(sheets.map(s => s.sheetId));
+  let base = 900001; while (COMPUTED_TITLES.some((_, i) => used.has(base + i))) base += 10;
+  return Object.fromEntries(COMPUTED_TITLES.map((t, i) => [t, base + i]));
+}
+export const ASSET_CATS = ['현금', '저축', '연금', '투자'];
+// Raw tab columns (must match TABS in sheets.js) → '탭'!$X:$X ranges.
+const RAW = { 지출: { date: 'A', flow: 'B', cat: 'C', amt: 'E' }, 수입: { date: 'A', amt: 'D' }, 예산: { month: 'A', cat: 'B', amt: 'C' },
+  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', contrib: 'D' }, 여행: { date: 'B', item: 'C', payer: 'E', amt: 'F' }, 설정: { type: 'A', key: 'B', val: 'C' } };
+export const rng = (tab, col) => `'${tab}'!$${RAW[tab][col]}:$${RAW[tab][col]}`;
+export const col = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26)); // 0-based → A, B, … AA
+const q = s => `"${String(s).replace(/"/g, '""')}"`;
+// Month key "YYYY-MM" from the year cell B2 and the month-number header cell in row `hdr` of column `c`.
+export const monthKey = (c, hdr) => `$B$2&"-"&TEXT(${c}$${hdr},"00")`;
+
+const rgb = hex => ({ red: parseInt(hex.slice(1, 3), 16) / 255, green: parseInt(hex.slice(3, 5), 16) / 255, blue: parseInt(hex.slice(5, 7), 16) / 255 });
+export const COLORS = { input: '#FFF2CC', auto: '#F3F3F3', total: '#D9D9D9', header: '#D9F2E6', over: '#F4C7C3', border: '#BFBFBF', mint: '#17C97F' };
+const FMT = { money: { type: 'NUMBER', pattern: '#,##0' }, pct: { type: 'PERCENT', pattern: '0.0%' }, month: { type: 'NUMBER', pattern: '0"월"' }, day: { type: 'NUMBER', pattern: '0"일"' }, year: { type: 'NUMBER', pattern: '0' } };
+// Cell DSL: T(text) · N(number) · F(formula) with a style {bg, fmt, bold, size, right}.
+function cell(value, s = {}) {
+  const f = {};
+  if (s.bg) f.backgroundColor = rgb(s.bg);
+  if (s.fmt) f.numberFormat = FMT[s.fmt];
+  if (s.bold || s.size) f.textFormat = { ...(s.bold ? { bold: true } : {}), ...(s.size ? { fontSize: s.size } : {}) };
+  if (s.right) f.horizontalAlignment = 'RIGHT';
+  if (s.wrap) f.wrapStrategy = 'WRAP';
+  return { userEnteredValue: value, ...(Object.keys(f).length ? { userEnteredFormat: f } : {}) };
+}
+export const T = (v, s) => cell({ stringValue: String(v) }, s);
+export const N = (v, s) => cell({ numberValue: Number(v) || 0 }, s);
+export const F = (v, s) => cell({ formulaValue: v.startsWith('=') ? v : '=' + v }, s);
+const E = {}; // blank cell
+const HDR = { bg: COLORS.header, bold: true }, AUTO = { bg: COLORS.auto, fmt: 'money' }, PCT = { bg: COLORS.auto, fmt: 'pct' },
+  TOT = { bg: COLORS.total, bold: true, fmt: 'money' }, TOTP = { bg: COLORS.total, bold: true, fmt: 'pct' }, LBL = { bold: true }, TITLE = { bold: true, size: 13 };
+export const formulaOf = c => c?.userEnteredValue?.formulaValue || '';
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+const monthHeader = () => MONTHS.map(m => N(m, { ...HDR, fmt: 'month', right: true }));
+const last = (a, b, r) => `IFERROR(LOOKUP(2,1/(${a}${r}:${b}${r}<>0),${a}${r}:${b}${r}),0)`; // latest non-zero value in a row
+const avg = (a, b, r) => `IFERROR(AVERAGEIF(${a}${r}:${b}${r},"<>0"),0)`;
+
+// --- requests shared by every tab -----------------------------------------------------------------
+const grid = (sheetId, r0, r1, c0, c1) => ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 });
+const updateCells = (sheetId, rows) => ({ updateCells: { start: { sheetId, rowIndex: 0, columnIndex: 0 }, fields: 'userEnteredValue,userEnteredFormat', rows: rows.map(r => ({ values: r })) } });
+const freeze = (sheetId, rows, cols) => ({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: rows, frozenColumnCount: cols } }, fields: 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount' } });
+const widths = (sheetId, list) => list.map(([c0, c1, px]) => ({ updateDimensionProperties: { range: { sheetId, dimension: 'COLUMNS', startIndex: c0, endIndex: c1 }, properties: { pixelSize: px }, fields: 'pixelSize' } }));
+const border = { style: 'SOLID', color: rgb(COLORS.border) };
+const borders = range => ({ updateBorders: { range, top: border, bottom: border, left: border, right: border, innerHorizontal: border, innerVertical: border } });
+const redWhen = (range, formula) => ({ addConditionalFormatRule: { index: 0, rule: { ranges: [range], booleanRule: { condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: formula }] }, format: { backgroundColor: rgb(COLORS.over), textFormat: { foregroundColor: rgb('#A61B1B'), bold: true } } } } } });
+const heat = range => ({ addConditionalFormatRule: { index: 0, rule: { ranges: [range], gradientRule: { minpoint: { color: rgb('#FFFFFF'), type: 'MIN' }, midpoint: { color: rgb('#C6EFD9'), type: 'PERCENTILE', value: '50' }, maxpoint: { color: rgb(COLORS.mint), type: 'MAX' } } } } });
+const chart = (sheetId, title, spec, row, column, w = 620, h = 320) => ({ addChart: { chart: { spec: { title, fontName: 'Arial', ...spec }, position: { overlayPosition: { anchorCell: { sheetId, rowIndex: row, columnIndex: column }, widthPixels: w, heightPixels: h } } } } });
+const src = range => ({ sourceRange: { sources: [range] } });
+const basic = (type, domain, series, extra = {}) => ({ basicChart: { chartType: type, legendPosition: 'BOTTOM_LEGEND', headerCount: 1, domains: [{ domain: src(domain) }], series: series.map(s => ({ series: src(s.range), targetAxis: 'LEFT_AXIS', ...(s.type ? { type: s.type } : {}) })), ...extra } });
+
+// --- 월별요약 ----------------------------------------------------------------------------------------
+// Rows (1-based): B2 year · header 4 · 5 수입 · 6 고정 · 7 변동 · 8 여행 · 9 총지출 · 10 저축·투자 · 11 순현금흐름 ·
+// 12 저축률 · 13 지출률 · 14 총자산 · 15 투자·연금 평가액 · 17–20 연말 목표 블록. Months B..M, N 연간 합계, O 월평균.
+export const SUMMARY_ROWS = ['수입', '고정지출', '변동지출', '여행지출', '총지출', '저축·투자', '순현금흐름', '저축률', '지출률', '총자산(월말)', '투자·연금 평가액'];
+export function summaryRows({ year }) {
+  const H = 4, rows = [];
+  rows[0] = [T('월별 요약', TITLE), E, T('노란 칸은 직접 입력 · 회색 칸은 자동 계산 (원본 탭의 값으로 계산돼요)')];
+  rows[1] = [T('연도', LBL), N(year, { bg: COLORS.input, fmt: 'year', bold: true })];
+  rows[2] = [];
+  rows[3] = [T('항목', HDR), ...monthHeader(), T('연간 합계', HDR), T('월평균', HDR)];
+  const flow = (label, f, style = AUTO, total = TOT) => [T(label, LBL), ...MONTHS.map((_, i) => F(f(col(i + 1), i + 5), style)), F(`SUM(B${rows.length + 1}:M${rows.length + 1})`, total), F(avg('B', 'M', rows.length + 1), total)];
+  const push = r => rows.push(r);
+  push(flow('수입', c => `SUMIFS(${rng('수입', 'amt')},${rng('수입', 'date')},${monthKey(c, H)}&"*")`));
+  push(flow('고정지출', c => `SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(c, H)}&"*",${rng('지출', 'flow')},"고정")`));
+  push(flow('변동지출', c => `SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(c, H)}&"*",${rng('지출', 'flow')},"변동")`));
+  push(flow('여행지출', c => `SUMIFS(${rng('여행', 'amt')},${rng('여행', 'date')},${monthKey(c, H)}&"*",${rng('여행', 'item')},"<>여행 예산",${rng('여행', 'payer')},"나")`));
+  push(flow('총지출', c => `${c}6+${c}7+${c}8`, TOT));
+  push(flow('저축·투자', c => `SUMIFS(${rng('저축·투자', 'contrib')},${rng('저축·투자', 'month')},${monthKey(c, H)})`));
+  push(flow('순현금흐름', c => `${c}5-${c}9-${c}10`, TOT));
+  const rate = (label, num) => [T(label, LBL), ...[...'BCDEFGHIJKLMNO'].map(c => F(`IF(${c}5=0,"",${c}${num}/${c}5)`, c === 'N' || c === 'O' ? TOTP : PCT))];
+  push(rate('저축률', 10)); push(rate('지출률', 9));
+  const stock = (label, f) => [T(label, LBL), ...MONTHS.map((_, i) => F(f(col(i + 1)), AUTO)), F(last('B', 'M', rows.length + 1), TOT), F(avg('B', 'M', rows.length + 1), TOT)];
+  push(stock('총자산(월말)', c => `SUMIFS(${rng('자산', 'amt')},${rng('자산', 'month')},${monthKey(c, H)})`));
+  push(stock('투자·연금 평가액', c => `SUMIFS(${rng('자산', 'amt')},${rng('자산', 'month')},${monthKey(c, H)},${rng('자산', 'cat')},"투자")+SUMIFS(${rng('자산', 'amt')},${rng('자산', 'month')},${monthKey(c, H)},${rng('자산', 'cat')},"연금")`));
+  rows.push([]);
+  rows.push([T('연말 목표 자산', LBL), F(`SUMIFS(${rng('설정', 'val')},${rng('설정', 'type')},"연말 목표자산",${rng('설정', 'key')},TEXT($B$2,"0"))`, AUTO)]);
+  rows.push([T('현재 총자산', LBL), F('N14', AUTO)]);
+  rows.push([T('남은 금액', LBL), F('B17-B18', TOT)]);
+  rows.push([T('달성률', LBL), F('IF(B17=0,"",B18/B17)', TOTP)]);
+  return rows;
+}
+function summaryRequests(id, ctx) {
+  const rows = summaryRows(ctx);
+  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 150], [1, 13, 90], [13, 15, 110]]), borders(grid(id, 3, 15, 0, 15)), borders(grid(id, 16, 20, 0, 2)),
+    redWhen(grid(id, 10, 11, 1, 15), '=B11<0'),
+    // Row-oriented series include the label column A so headerCount:1 names each series.
+    chart(id, '수입 · 총지출 · 저축·투자', basic('COMBO', grid(id, 3, 4, 0, 13), [{ range: grid(id, 4, 5, 0, 13), type: 'COLUMN' }, { range: grid(id, 8, 9, 0, 13), type: 'COLUMN' }, { range: grid(id, 9, 10, 0, 13), type: 'LINE' }]), 3, 16),
+    chart(id, '총자산 추이', basic('LINE', grid(id, 3, 4, 0, 13), [{ range: grid(id, 13, 14, 0, 13) }]), 21, 16)];
+}
+
+// --- 변동지출분석 ------------------------------------------------------------------------------------
+// B2 = 월별요약 year · B3 = 조회 월 (input) · header 4 · category rows 5.. · 합계 row · 월 예산 현황 block · 일별 히트맵.
+export function variableCategories(records) {
+  const sum = new Map();
+  for (const r of records) if (r.kind === 'expense' && r.flow !== 'fixed') sum.set(String(r.category || '기타'), (sum.get(String(r.category || '기타')) || 0) + (Number(r.amount) || 0));
+  for (const r of records) if (r.kind === 'budget' && !sum.has(String(r.category))) sum.set(String(r.category), 0);
+  const cats = [...sum].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0]);
+  return cats.length ? cats : ['기타'];
+}
+export function variableRows({ records, month }) {
+  const cats = variableCategories(records), H = 4, n = cats.length, first = 5, totalRow = first + n, rows = [];
+  rows[0] = [T('변동지출 분석', TITLE)];
+  rows[1] = [T('연도', LBL), F(`'${SUMMARY}'!$B$2`, { bg: COLORS.auto, fmt: 'year' })];
+  rows[2] = [T('조회 월', LBL), N(month, { bg: COLORS.input, fmt: 'month', bold: true })];
+  rows[3] = [T('카테고리', HDR), ...monthHeader(), T('연간합계', HDR), T('월평균', HDR), T('비중', HDR), T('월예산(조회 월)', HDR)];
+  cats.forEach((cat, k) => {
+    const r = first + k;
+    rows.push([T(cat, LBL), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(col(i + 1), H)}&"*",${rng('지출', 'flow')},"변동",${rng('지출', 'cat')},$A${r})`, AUTO)),
+      F(`SUM(B${r}:M${r})`, TOT), F(avg('B', 'M', r), AUTO), F(`IF(N$${totalRow}=0,"",N${r}/N$${totalRow})`, PCT),
+      F(`SUMIFS(${rng('예산', 'amt')},${rng('예산', 'month')},$B$2&"-"&TEXT($B$3,"00"),${rng('예산', 'cat')},$A${r})`, AUTO)]);
+  });
+  rows.push([T('합계', { ...LBL, bg: COLORS.total }), ...[...'BCDEFGHIJKLMN'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT)), F(avg('B', 'M', totalRow), TOT), F(`IF(N${totalRow}=0,"",1)`, TOTP), F(`SUM(Q${first}:Q${totalRow - 1})`, TOT)]);
+  rows.push([]);
+  const bTitle = rows.length + 1, bHead = bTitle + 1, bFirst = bHead + 1, bTotal = bFirst + n;
+  rows.push([T('월 예산 현황', TITLE), F(`$B$2&"년 "&$B$3&"월"`, { bg: COLORS.auto })]);
+  rows.push(['카테고리', '예산', '사용액', '잔액', '사용률'].map(h => T(h, HDR)));
+  cats.forEach((cat, k) => {
+    const r = bFirst + k, srcRow = first + k;
+    rows.push([T(cat, LBL), F(`Q${srcRow}`, AUTO), F(`INDEX($B${srcRow}:$M${srcRow},1,$B$3)`, AUTO), F(`B${r}-C${r}`, AUTO), F(`IF(B${r}=0,"",C${r}/B${r})`, PCT)]);
+  });
+  rows.push([T('합계', { ...LBL, bg: COLORS.total }), F(`SUM(B${bFirst}:B${bTotal - 1})`, TOT), F(`SUM(C${bFirst}:C${bTotal - 1})`, TOT), F(`B${bTotal}-C${bTotal}`, TOT), F(`IF(B${bTotal}=0,"",C${bTotal}/B${bTotal})`, TOTP)]);
+  rows.push([]);
+  const hTitle = rows.length + 1, hHead = hTitle + 1, hFirst = hHead + 1;
+  rows.push([T('일별 변동지출 히트맵', TITLE)]);
+  rows.push([T('일', HDR), ...monthHeader()]);
+  for (let d = 1; d <= 31; d++) rows.push([N(d, { fmt: 'day', bold: true }), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(col(i + 1), hHead)}&"-"&TEXT($A${hFirst + d - 1},"00"),${rng('지출', 'flow')},"변동")`, { fmt: 'money' }))]);
+  return { rows, cats, first, totalRow, bHead, bFirst, bTotal, hHead, hFirst };
+}
+function variableRequests(id, ctx) {
+  const { rows, cats, first, totalRow, bHead, bFirst, bTotal, hHead, hFirst } = variableRows(ctx), n = cats.length;
+  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 140], [1, 13, 90], [13, 17, 110]]),
+    borders(grid(id, 3, totalRow, 0, 17)), borders(grid(id, bHead - 1, bTotal, 0, 5)), borders(grid(id, hHead - 1, hFirst + 30, 0, 13)),
+    redWhen(grid(id, bFirst - 1, bTotal, 3, 4), `=AND(ISNUMBER(D${bFirst}),D${bFirst}<0)`), redWhen(grid(id, bFirst - 1, bTotal, 4, 5), `=AND(ISNUMBER(E${bFirst}),E${bFirst}>1)`),
+    heat(grid(id, hFirst - 1, hFirst + 30, 1, 13)),
+    chart(id, '카테고리별 연간 변동지출', basic('BAR', grid(id, first - 2, totalRow - 1, 0, 1), [{ range: grid(id, first - 2, totalRow - 1, 13, 14) }]), 3, 18, 520, Math.max(260, 60 + 28 * n))];
+}
+
+// --- 자산현황 ----------------------------------------------------------------------------------------
+// header 4: 계정 | 분류 | C..N months | O 최근 · account rows 5.. · 총자산 row · 자산 구성 요약 block
+// (분류 | B..M months | N 최근 | O 현재 구성비 | P 목표 구성비) + 총자산 / 전월대비 증감 / 연말목표 달성률 rows.
+export function assetAccounts(records) {
+  const seen = new Map();
+  for (const r of records) if (r.kind === 'asset') seen.set(`${r.category}\u0000${r.label}`, [String(r.label || ''), String(r.category || '')]);
+  const order = c => { const i = ASSET_CATS.indexOf(c); return i < 0 ? 9 : i; };
+  const list = [...seen.values()].sort((a, b) => order(a[1]) - order(b[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return list.length ? list : [['(계정 없음)', '현금']];
+}
+export function assetRows({ records }) {
+  const accounts = assetAccounts(records), H = 4, first = 5, n = accounts.length, totalRow = first + n, rows = [];
+  rows[0] = [T('자산 현황', TITLE)];
+  rows[1] = [T('연도', LBL), F(`'${SUMMARY}'!$B$2`, { bg: COLORS.auto, fmt: 'year' })];
+  rows[2] = [];
+  rows[3] = [T('계정', HDR), T('분류', HDR), ...monthHeader(), T('최근', HDR)];
+  accounts.forEach(([label, cat], k) => {
+    const r = first + k;
+    rows.push([T(label, LBL), T(cat), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('자산', 'amt')},${rng('자산', 'month')},${monthKey(col(i + 2), H)},${rng('자산', 'acct')},$A${r},${rng('자산', 'cat')},$B${r})`, AUTO)), F(last('C', 'N', r), TOT)]);
+  });
+  rows.push([T('총자산', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), ...[...'CDEFGHIJKLMNO'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT))]);
+  rows.push([]);
+  const cTitle = rows.length + 1, cHead = cTitle + 1, cFirst = cHead + 1, cTotal = cFirst + 4, cDelta = cTotal + 1, cGoal = cTotal + 2;
+  rows.push([T('자산 구성 요약', TITLE)]);
+  rows.push([T('분류', HDR), ...monthHeader(), T('최근', HDR), T('현재 구성비', HDR), T('목표 구성비', HDR)]);
+  ASSET_CATS.forEach((cat, k) => {
+    const r = cFirst + k;
+    rows.push([T(cat, LBL), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('자산', 'amt')},${rng('자산', 'month')},${monthKey(col(i + 1), cHead)},${rng('자산', 'cat')},$A${r})`, AUTO)),
+      F(last('B', 'M', r), TOT), F(`IF(N$${cTotal}=0,"",N${r}/N$${cTotal})`, PCT), F(`IFERROR(SUMIFS(${rng('설정', 'val')},${rng('설정', 'type')},"목표 구성비(%)",${rng('설정', 'key')},$A${r})/100,0)`, PCT)]);
+  });
+  rows.push([T('총자산', { ...LBL, bg: COLORS.total }), ...[...'BCDEFGHIJKLMN'].map(c => F(`SUM(${c}${cFirst}:${c}${cTotal - 1})`, TOT)), F(`IF(N${cTotal}=0,"",1)`, TOTP), F(`SUM(P${cFirst}:P${cTotal - 1})`, TOTP)]);
+  rows.push([T('전월대비 증감', LBL), F('""', AUTO), ...[...'CDEFGHIJKLM'].map((c, i) => F(`IF(OR(${c}${cTotal}=0,${col(i + 1)}${cTotal}=0),"",${c}${cTotal}-${col(i + 1)}${cTotal})`, AUTO))]);
+  rows.push([T('연말목표 달성률', LBL), ...[...'BCDEFGHIJKLM'].map(c => F(`IF('${SUMMARY}'!$B$17=0,"",${c}${cTotal}/'${SUMMARY}'!$B$17)`, PCT)), F(`IF('${SUMMARY}'!$B$17=0,"",N${cTotal}/'${SUMMARY}'!$B$17)`, TOTP)]);
+  return { rows, accounts, first, totalRow, cHead, cFirst, cTotal, cDelta, cGoal };
+}
+function assetRequests(id, ctx) {
+  const { rows, first, totalRow, cHead, cFirst, cTotal, cGoal } = assetRows(ctx);
+  return [updateCells(id, rows), freeze(id, 4, 2), ...widths(id, [[0, 1, 150], [1, 14, 90], [14, 16, 100]]),
+    borders(grid(id, 3, totalRow, 0, 15)), borders(grid(id, cHead - 1, cGoal, 0, 16)),
+    redWhen(grid(id, cTotal, cTotal + 1, 1, 13), `=AND(ISNUMBER(B${cTotal + 1}),B${cTotal + 1}<0)`),
+    chart(id, '자산 구성 (최근)', { pieChart: { legendPosition: 'RIGHT_LEGEND', pieHole: 0.5, domain: src(grid(id, cFirst - 1, cTotal - 1, 0, 1)), series: src(grid(id, cFirst - 1, cTotal - 1, 13, 14)) } }, 3, 17, 420, 300),
+    chart(id, '월별 자산 구성', basic('COLUMN', grid(id, cHead - 1, cHead, 0, 13), ASSET_CATS.map((_, k) => ({ range: grid(id, cFirst - 1 + k, cFirst + k, 0, 13) })), { stackedType: 'STACKED' }), 3 + 16, 17)];
+}
+
+// --- raw tabs: header style, frozen header, number formats, auto widths, basic filter ------------------
+const RAW_AMOUNT_COLS = { 지출: [4], 수입: [3], 예산: [2], 자산: [3], '저축·투자': [3, 4], 여행: [5], 설정: [] };
+export function rawTabRequests(title, sheetId, columns) {
+  const reqs = [freeze(sheetId, 1, 0),
+    { repeatCell: { range: grid(sheetId, 0, 1, 0, columns), cell: { userEnteredFormat: { backgroundColor: rgb(COLORS.header), textFormat: { bold: true } } }, fields: 'userEnteredFormat(backgroundColor,textFormat)' } }];
+  for (const c of RAW_AMOUNT_COLS[title] || []) reqs.push({ repeatCell: { range: grid(sheetId, 1, 5000, c, c + 1), cell: { userEnteredFormat: { numberFormat: FMT.money } }, fields: 'userEnteredFormat.numberFormat' } });
+  reqs.push({ setBasicFilter: { filter: { range: grid(sheetId, 0, 5000, 0, columns) } } });
+  reqs.push({ autoResizeDimensions: { dimensions: { sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: columns } } });
+  return reqs;
+}
+
+// --- entry point --------------------------------------------------------------------------------------
+// sheets: [{title, sheetId}] from the spreadsheet metadata; rawColumns: {title → header length}.
+// Deletes existing computed tabs, recreates them at index 0..2 with fixed ids, fills + styles them, styles raw tabs.
+export function layoutRequests({ sheets, records, rawColumns, now = new Date() }) {
+  const year = now.getFullYear(), month = now.getMonth() + 1, ctx = { records, year, month };
+  const reqs = [], ids = computedIds(sheets);
+  for (const s of sheets) if (COMPUTED_TITLES.includes(s.title)) reqs.push({ deleteSheet: { sheetId: s.sheetId } });
+  COMPUTED_TITLES.forEach((title, i) => reqs.push({ addSheet: { properties: { sheetId: ids[title], title, index: i, tabColor: rgb(COLORS.mint), gridProperties: { rowCount: title === VARIABLE ? 120 : 60, columnCount: 30 } } } }));
+  reqs.push(...summaryRequests(ids[SUMMARY], ctx), ...assetRequests(ids[ASSETS], ctx), ...variableRequests(ids[VARIABLE], ctx));
+  for (const s of sheets) if (rawColumns[s.title] && !COMPUTED_TITLES.includes(s.title)) reqs.push(...rawTabRequests(s.title, s.sheetId, rawColumns[s.title]));
+  return reqs;
+}

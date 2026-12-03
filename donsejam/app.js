@@ -3,6 +3,7 @@
 import './extras.js';
 import * as db from './api.js';
 import * as sheets from './sheets.js';
+import { createCache, signature } from './api-core.js';
 (() => {
   'use strict';
   const $ = s => document.querySelector(s), app = $('#app'), dock = $('#dock'), sheet = $('#sheet');
@@ -13,6 +14,13 @@ import * as sheets from './sheets.js';
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
   const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'여행',stats:'통계'};
   let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', focusQuick=false, authNote='', recovery=db.isRecoveryUrl();
+  // Stale-while-revalidate: the last list is kept per user (IndexedDB → localStorage fallback) so a warm open renders at once
+  // and only the background refresh goes to the network. `stale` is true while the screen shows the snapshot.
+  const cache=createCache(); let stale=false;
+  function syncing(on){const d=$('#sync-dot');if(d)d.hidden=!on;}
+  // Cache writes never block the UI (fire-and-forget); a slow cache read never delays a cold boot by more than ~1.5 s.
+  const persist=()=>{if(email)cache.save(email,records).catch(()=>{});};
+  const timeout=(ms,v)=>new Promise(r=>setTimeout(()=>r(v),ms));
   const btn = (action,text,cls='',value='') => `<button type="button" class="${cls}" data-ledger="${action}" data-value="${esc(value)}">${text}</button>`;
   const sum = rows => rows.reduce((n,r)=>n+(Number(r.amount)||0),0);
   const monthly = kind => records.filter(r=>r.kind===kind && String(r.date).slice(0,7)===month);
@@ -73,22 +81,59 @@ import * as sheets from './sheets.js';
     }catch(e){goalSlot();notify(e.message);}
   }
   function notify(text){ const n=$('#notice'); n.textContent=text; clearTimeout(timer); timer=setTimeout(()=>n.textContent='',4800); }
-  function reset(){ revision++; tripId=''; email=''; sheets.reset(); records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
+  function reset(){ revision++; tripId=''; email=''; stale=false; syncing(false); cache.clear(); sheets.reset(); records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
   // Data layer (api.js). Any 401 while signed in drops the session, as the old fetch helper did.
   async function call(fn){try{return await fn();}catch(e){if(e.status===401&&email)reset();throw e;}}
   const verbs={POST:(id,data)=>db.createRecord(data),PUT:(id,data)=>db.updateRecord(id,data),DELETE:id=>db.deleteRecord(id)};
   const clearHash=()=>{if(location.hash)history.replaceState(null,'',location.pathname+location.search);};
   function loadError(message){app.innerHTML=panel('가계부를 불러오지 못했어요',`<p>${esc(message)}</p>${btn('reload','다시 불러오기','primary')}`);dock.hidden=true;}
-  async function refresh(){ const ver=++revision; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); records=list; render(); }
+  async function refresh(){ const ver=++revision; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); records=list; stale=false; render(); persist(); }
+  // Mirror one saved mutation into the local list so the snapshot is current even before refresh() lands.
+  function applyLocal(method,id,result){ if(method==='DELETE'){records=records.filter(r=>String(r.id)!==String(id));return;} if(!result||typeof result!=='object'||result.id==null)return; const i=records.findIndex(r=>String(r.id)===String(result.id)); if(i<0)records.push(result); else records[i]=result; }
   // Several record mutations in a row (e.g. the budget sheet) share one refresh.
-  async function batch(ops){ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean)); for(const [method,id,data] of ops) await call(()=>verbs[method](id,data)); try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); }
+  async function batch(ops){ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean)); for(const [method,id,data] of ops) applyLocal(method,id,await call(()=>verbs[method](id,data))); if(ops.length)persist(); try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); }
   // Google Sheets auto sync listens for this (sheets.js); one event per record kind touched.
   function changed(kinds){for(const kind of kinds)window.dispatchEvent(new CustomEvent('don:changed',{detail:{kind}}));}
   // Save without re-fetching the whole list (sheetLink bookkeeping): patch the local copy and re-render.
-  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};const i=records.findIndex(r=>String(r.id)===String(rec.id));if(i<0)records.push(rec);else records[i]=rec;render();return rec;}
+  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};const i=records.findIndex(r=>String(r.id)===String(rec.id));if(i<0)records.push(rec);else records[i]=rec;render();persist();return rec;}
   const mutate=(method,id,data)=>batch([[method,id,data]]);
   const save=(payload,id)=>mutate(id==null?'POST':'PUT',id,payload), remove=id=>mutate('DELETE',id);
-  async function boot(){const bad=db.urlError();if(bad){clearHash();notify(bad);}try{const me=await db.me(); if(!me?.email){reset();return;} email=me.email;await refresh();}catch(e){if(e.status===401)reset();else loadError(e.message);} }
+  // Boot: (1) if a snapshot exists for the last signed-in user, render it right away (no loading message) and show the small
+  // 업데이트 중 dot; (2) session check and records query start together; (3) fresh data re-renders only when it differs.
+  // A different user or a dead session wipes the snapshot. A network error while the snapshot is on screen just toasts.
+  async function boot(){
+    const bad=db.urlError();if(bad){clearHash();notify(bad);}
+    const ver=++revision;
+    const user=cache.lastUser(); const snap=user?await Promise.race([cache.load(user),timeout(1500,null)]):null;
+    if(ver!==revision)return;
+    if(snap){email=user;records=snap.records;stale=true;render();syncing(true);}
+    const meP=db.me(), listP=db.listRecords(); listP.catch(()=>{});
+    let me;
+    try{me=await meP;}catch(e){
+      if(ver!==revision)return;
+      if(e.status===401){reset();return;}
+      if(snap){syncing(false);notify(e.message);return;}
+      loadError(e.message);return;
+    }
+    if(ver!==revision)return;
+    if(!me?.email){reset();return;}
+    if(snap&&me.email!==user){await cache.clear();email='';records=[];stale=false;syncing(false);app.innerHTML='<p>가계부를 불러오는 중…</p>';}
+    email=me.email;
+    try{
+      const list=await listP;
+      if(ver!==revision)return;
+      if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.');
+      const changed=!stale||signature(list)!==signature(records);
+      records=list;stale=false;syncing(false);
+      if(changed)render();else autofill().catch(e=>notify(e.message));
+      persist();
+    }catch(e){
+      if(ver!==revision)return;
+      if(e.status===401){reset();return;}
+      if(stale){syncing(false);notify(e.message);return;}
+      loadError(e.message);
+    }
+  }
   const SPACE='<div class="rings" aria-hidden="true"><svg viewBox="0 0 400 400" width="400" height="400"><g class="orb"><circle cx="200" cy="200" r="72"/><circle cx="200" cy="200" r="114"/><circle cx="200" cy="200" r="158"/></g><path class="moon" d="M236 330a32 32 0 1 1-28-49 26 26 0 0 0 28 49z"/><g class="orbit o1"><circle cx="272" cy="200" r="5" fill-opacity=".7"/></g><g class="orbit o2"><g transform="translate(200,86)"><circle r="7" fill-opacity=".45"/><ellipse rx="14" ry="4" transform="rotate(-24)" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/></g></g><g class="orbit o3"><circle cx="42" cy="200" r="3.5" fill-opacity=".3"/><g transform="translate(300,315)" fill-opacity=".45"><circle r="1.6"/><circle cx="7" cy="-4" r="1.2"/><circle cx="3" cy="7" r="1"/></g></g><g class="orbit o4"><circle cx="200" cy="314" r="9" fill-opacity=".35"/></g><g class="orbit o5"><circle cx="128" cy="200" r="3" fill-opacity=".6"/></g></svg></div>';
   function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><div class="kicker">MONEY JOURNAL</div><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p>${SPACE}</section><section class="panel auth"><h2>${title}</h2><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button></form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}</section>`;}
   // Password recovery: opened from the reset mail (hash type=recovery → Supabase signs the user in); set a new password before using the app.
@@ -117,7 +162,7 @@ import * as sheets from './sheets.js';
       :{kind,month,label:r.label,contribution:r.contribution,gain:0,auto:true}]);
   }
   async function autofill(){
-    if(!email||month<todayISO().slice(0,7))return;
+    if(!email||stale||month<todayISO().slice(0,7))return;
     const ops=[];
     // Flag a month+kind only when rows are actually posted, so a source added later in the session still rolls over.
     for(const kind of ['expense','saving','investment']){const k=month+':'+kind;if(autoDone.has(k))continue;const o=autoOps(kind,false);if(!o.length)continue;autoDone.add(k);ops.push(...o);}
@@ -291,6 +336,8 @@ import * as sheets from './sheets.js';
     else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
   }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
   sheets.init({records:()=>records,quiet,remove,notify,dialog,render:()=>render(true)});
+  // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at the snapshot store.
+  window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),lastUser:()=>cache.lastUser()};
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();});
   boot();
 })();
