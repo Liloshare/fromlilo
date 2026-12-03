@@ -35,7 +35,7 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn}) {
+  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => btn('new','＋ '+label,'text',kind);
     const autoTag = r => r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
@@ -68,7 +68,9 @@
       const iconRow=(c,kind)=>`<div class="brow icon-row" data-cat="${esc(c)}" data-kind="${kind}"><span class="row-icon" aria-hidden="true">${esc(emoji(c,kind))}</span><b>${esc(c)}</b><input type="text" maxlength="8" value="${esc(emoji(c,kind))}" aria-label="${esc(c)} 아이콘" autocomplete="off"></div>`;
       const iconRows=[...expCats.map(c=>iconRow(c,'expense')),...incCats.map(c=>iconRow(c,'income'))];
       const icons=panel('카테고리 아이콘',iconRows.length?`<details class="more icons"><summary>아이콘 바꾸기 · ${iconRows.length}개 카테고리</summary><form id="ledger-icons"><p class="muted">카테고리 이름으로 아이콘을 자동으로 고르고, 여기서 바꾼 이모지가 우선 적용돼요. 비우면 기본 아이콘으로 돌아가요.</p><div id="icon-rows">${iconRows.join('')}</div><p class="error" role="alert"></p><button class="primary">저장</button></form></details>`:empty('지출이나 수입을 기록하면 카테고리별 아이콘을 바꿀 수 있어요.'));
-      return templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons;
+      // Google Sheets link panel comes from sheets.js (renders from records alone, so it works even when Google is unreachable).
+      let sheetsPanel='';try{sheetsPanel=typeof sheets?.panel==='function'?sheets.panel({records,esc,btn,panel,empty}):'';}catch(e){sheetsPanel=panel('구글 시트 연동',empty('구글 시트 연동 화면을 불러오지 못했어요.'));}
+      return templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel;
     }
     if (page==='travel') {
       const trips=of('trip').sort((a,b)=>String(b.date).localeCompare(String(a.date)) || Number(b.id)-Number(a.id));

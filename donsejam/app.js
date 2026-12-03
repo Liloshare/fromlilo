@@ -2,6 +2,7 @@
 // (Supabase; swap api-local.js for the Python server — see README).
 import './extras.js';
 import * as db from './api.js';
+import * as sheets from './sheets.js';
 (() => {
   'use strict';
   const $ = s => document.querySelector(s), app = $('#app'), dock = $('#dock'), sheet = $('#sheet');
@@ -72,7 +73,7 @@ import * as db from './api.js';
     }catch(e){goalSlot();notify(e.message);}
   }
   function notify(text){ const n=$('#notice'); n.textContent=text; clearTimeout(timer); timer=setTimeout(()=>n.textContent='',4800); }
-  function reset(){ revision++; tripId=''; email=''; records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
+  function reset(){ revision++; tripId=''; email=''; sheets.reset(); records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
   // Data layer (api.js). Any 401 while signed in drops the session, as the old fetch helper did.
   async function call(fn){try{return await fn();}catch(e){if(e.status===401&&email)reset();throw e;}}
   const verbs={POST:(id,data)=>db.createRecord(data),PUT:(id,data)=>db.updateRecord(id,data),DELETE:id=>db.deleteRecord(id)};
@@ -80,7 +81,11 @@ import * as db from './api.js';
   function loadError(message){app.innerHTML=panel('가계부를 불러오지 못했어요',`<p>${esc(message)}</p>${btn('reload','다시 불러오기','primary')}`);dock.hidden=true;}
   async function refresh(){ const ver=++revision; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); records=list; render(); }
   // Several record mutations in a row (e.g. the budget sheet) share one refresh.
-  async function batch(ops){ for(const [method,id,data] of ops) await call(()=>verbs[method](id,data)); try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} }
+  async function batch(ops){ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean)); for(const [method,id,data] of ops) await call(()=>verbs[method](id,data)); try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); }
+  // Google Sheets auto sync listens for this (sheets.js); one event per record kind touched.
+  function changed(kinds){for(const kind of kinds)window.dispatchEvent(new CustomEvent('don:changed',{detail:{kind}}));}
+  // Save without re-fetching the whole list (sheetLink bookkeeping): patch the local copy and re-render.
+  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};const i=records.findIndex(r=>String(r.id)===String(rec.id));if(i<0)records.push(rec);else records[i]=rec;render();return rec;}
   const mutate=(method,id,data)=>batch([[method,id,data]]);
   const save=(payload,id)=>mutate(id==null?'POST':'PUT',id,payload), remove=id=>mutate('DELETE',id);
   async function boot(){const bad=db.urlError();if(bad){clearHash();notify(bad);}try{const me=await db.me(); if(!me?.email){reset();return;} email=me.email;await refresh();}catch(e){if(e.status===401)reset();else loadError(e.message);} }
@@ -186,7 +191,7 @@ import * as db from './api.js';
   }
   function render(keepQuick=false){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
     if(!keepQuick)stash();
-    app.innerHTML=page==='home'?home():`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    app.innerHTML=page==='home'?home():`<div class="headline"><div><div class="kicker">MY LEDGER</div><h1>${names[page]}</h1></div></div>`+(typeof window.extras==='function'?window.extras(page,{records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn,sheets}):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
     goalSlot();
     if(focusQuick){focusQuick=false;$('#ledger-quick [name=amount]')?.focus();}
     autofill().catch(e=>notify(e.message));
@@ -214,7 +219,7 @@ import * as db from './api.js';
     }
     const budget=kind==='budget', target=kind==='template'?(r.target||tab):kind; edit={kind,target,id:copy?null:r.id,original:r}; const input=(label,name,type,v,attrs='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
     dialog((budget?'예산':kind==='template'?'템플릿':names[kind])+(edit.id==null?' 추가':' 수정'),`<form id="ledger-entry">${input(budget?'예산 월':'날짜',budget?'month':'date',budget?'month':'date',budget?(r.month||month):copy?todayISO():(r.date||(month===todayISO().slice(0,7)?todayISO():month+'-01')),'required')}${budget?'':input('내역 이름','label','text',r.label,'required maxlength="100"')}${input('금액 (원)','amount','number',r.amount,'required min="1" step="1" max="9007199254740991" inputmode="numeric"')}${input('카테고리','category','text',r.category,'required maxlength="80" list="ledger-categories"')}<datalist id="ledger-categories">${[...new Set(records.filter(x=>x.kind===target).map(x=>x.category).filter(Boolean))].map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>${budget?'':`<label>구분<select name="flow"><option value="variable">변동</option><option value="fixed" ${r.flow==='fixed'?'selected':''}>고정</option></select></label>${input('메모 (선택)','memo','text',r.memo,'maxlength="500"')}`}<p class="error" role="alert"></p><button class="primary">저장</button>${edit.id==null?'':btn('delete','삭제','danger',edit.id)}</form>`);}
-  async function act(action,v,el){const r=records.find(x=>String(x.id)===v);switch(action){
+  async function act(action,v,el){if(action.startsWith('sheets-'))return sheets.act(action,v,el);const r=records.find(x=>String(x.id)===v);switch(action){
     case 'reload':return boot();case 'close':return sheet.close();case 'auth-mode':signup=!signup;authNote='';return render();
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();case 'page':sheet.close();page=v;tripId='';render();window.scrollTo(0,0);return;
@@ -270,8 +275,9 @@ import * as db from './api.js';
   document.addEventListener('change',e=>{if(e.target.id==='trip-choice'){tripId=e.target.value;render();}if(e.target.id==='ledger-month'){if(/^\d{4}-\d{2}$/.test(e.target.value))month=e.target.value;render();}});
   // Category icon form (Settings): blank or the built-in emoji removes the override; anything else upserts a categoryIcon record.
   function iconOps(f){const ops=[];for(const row of f.querySelectorAll('.icon-row')){const c=row.dataset.cat,v=row.querySelector('input').value.trim(),cur=records.find(r=>r.kind==='categoryIcon'&&r.category===c);if(v.length>8)throw Error('아이콘은 이모지 하나만 넣어 주세요.');if(!v||v===builtinEmoji(c,row.dataset.kind)){if(cur)ops.push(['DELETE',cur.id]);}else if(!cur)ops.push(['POST',null,{kind:'categoryIcon',category:c,emoji:v}]);else if(String(cur.emoji).trim()!==v)ops.push(['PUT',cur.id,{kind:'categoryIcon',category:c,emoji:v}]);}return ops;}
-  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-quick','ledger-budgets','ledger-icons','ledger-forgot','ledger-recover'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-quick','ledger-budgets','ledger-icons','ledger-forgot','ledger-recover','ledger-sheet-link'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
+    else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
     else if(f.id==='ledger-recover'){if(fields.password.length<8)throw Error('비밀번호는 8자 이상이어야 해요.');if(fields.password!==fields.password2)throw Error('두 비밀번호가 서로 달라요.');await db.updatePassword(fields.password);recovery=false;clearHash();notify('비밀번호를 바꿨어요.');await boot();}
     else if(f.id==='ledger-quick'){const kind=f.dataset.tab;const payload={kind,date:fields.date,label:fields.label.trim(),category:fields.category.trim(),amount:Number(fields.amount)};if(kind==='expense')payload.flow='variable';if(!payload.label||!payload.category||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date))throw Error('날짜, 카테고리, 내역 이름을 입력해 주세요.');if(!Number.isSafeInteger(payload.amount)||payload.amount<1)throw Error('금액을 확인해 주세요.');
@@ -284,6 +290,7 @@ import * as db from './api.js';
     else if(edit.extra){const {kind,id,original}=edit;await save(window.extras.payload(kind,fields,original),id);sheet.close();notify('저장했어요.');}
     else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
   }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
+  sheets.init({records:()=>records,quiet,remove,notify,dialog,render:()=>render(true)});
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();});
   boot();
 })();
