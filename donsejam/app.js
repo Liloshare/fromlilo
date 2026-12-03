@@ -3,7 +3,7 @@
 import './extras.js';
 import * as db from './api.js';
 import * as sheets from './sheets.js';
-import { createCache, signature } from './api-core.js';
+import { createCache, signature, mergeWrites } from './api-core.js';
 (() => {
   'use strict';
   const $ = s => document.querySelector(s), app = $('#app'), dock = $('#dock'), sheet = $('#sheet');
@@ -36,10 +36,11 @@ import { createCache, signature } from './api-core.js';
   window.categoryEmoji=categoryEmoji;
   const icon=(category,kind)=>`<span class="row-icon" aria-hidden="true">${esc(categoryEmoji(category,kind))}</span>`;
   const autoTag=r=>r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
-  // Category filter cards: state per list key survives re-renders; categories come from the records themselves.
-  // opts.by groups by something other than category (travel payer); opts.pills renders a compact pill row instead of the card grid.
-  const filters = {}, moreOpen = {};
-  const CARD_LIMIT = 8, CARD_TOP = 7;
+  // Category filter strip: one compact row of chips ('🛒 마트 125,000', no count) that scrolls horizontally on phones and wraps
+  // at ≥600px; state per list key survives re-renders; categories come from the records themselves. opts.by groups by something
+  // other than category (travel payer); opts.pills renders the payer pill row; opts.budgets (Map category → amount for the viewed
+  // month) paints a chip's amount red when the category is over budget.
+  const filters = {};
   function chips(key,rows,opts={}){
     const by=opts.by||(r=>r.category||'기타');
     const groups=new Map();
@@ -56,12 +57,10 @@ import { createCache, signature } from './api-core.js';
       const pill=(c,label,g,on)=>`<button type="button" class="pchip" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span>${label}</span><small>${g.n}건 · ${money(g.sum)}</small></button>`;
       bar=`<div class="pchips" role="group" aria-label="${esc(opts.label||'필터')}">${pill('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>pill(c,esc(c),g,active.has(c))).join('')}</div>`;
     } else {
-      const card=(c,label,g,on)=>`<button type="button" class="fcard" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span class="fc-top"><i class="cemoji" aria-hidden="true">${esc(c?categoryEmoji(c,kind):'∑')}</i><span class="fc-name">${label}</span></span><span class="fc-sum"><strong>${money(g.sum)}</strong><small>· ${g.n}건</small></span></button>`;
-      // More than ~8 categories: top 7 by sum (plus any active ones) and a 더보기 card that expands the rest.
-      const open=!!moreOpen[key], tooMany=cats.length>CARD_LIMIT;
-      const shown=tooMany&&!open?cats.filter(([c],i)=>i<CARD_TOP||active.has(c)):cats;
-      const more=tooMany?`<button type="button" class="fcard more" data-ledger="filter-more" data-key="${esc(key)}" aria-expanded="${open}"><span class="fc-top"><i class="cemoji" aria-hidden="true">${open?'−':'＋'}</i><span class="fc-name">${open?'접기':'더보기'}</span></span><span class="fc-sum"><small>${open?'':`${cats.length-shown.length}개 더`}</small></span></button>`:'';
-      bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${shown.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}${more}</div>`;
+      const budgets=opts.budgets instanceof Map?opts.budgets:null;
+      const over=(c,g)=>!!c&&!!budgets&&budgets.has(c)&&g.sum>budgets.get(c);
+      const card=(c,label,g,on)=>`<button type="button" class="fcard${over(c,g)?' over':''}" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"${over(c,g)?' title="예산 초과"':''}><i class="cemoji" aria-hidden="true">${esc(c?categoryEmoji(c,kind):'∑')}</i><span class="fc-name">${label}</span><strong class="fc-sum">${money(g.sum)}</strong></button>`;
+      bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}</div>`;
     }
     return {html:summary+bar,summary,bar,rows:out,active};
   }
@@ -81,21 +80,30 @@ import { createCache, signature } from './api-core.js';
     }catch(e){goalSlot();notify(e.message);}
   }
   function notify(text){ const n=$('#notice'); n.textContent=text; clearTimeout(timer); timer=setTimeout(()=>n.textContent='',4800); }
-  function reset(){ revision++; tripId=''; email=''; stale=false; syncing(false); cache.clear(); sheets.reset(); records=[]; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
+  function reset(){ revision++; tripId=''; email=''; stale=false; syncing(false); cache.clear(); sheets.reset(); records=[]; writeLog.length=0; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; sheet.close(); sheet.innerHTML=''; render(); }
   // Data layer (api.js). Any 401 while signed in drops the session, as the old fetch helper did.
   async function call(fn){try{return await fn();}catch(e){if(e.status===401&&email)reset();throw e;}}
   const verbs={POST:(id,data)=>db.createRecord(data),PUT:(id,data)=>db.updateRecord(id,data),DELETE:id=>db.deleteRecord(id)};
   const clearHash=()=>{if(location.hash)history.replaceState(null,'',location.pathname+location.search);};
   function loadError(message){app.innerHTML=panel('가계부를 불러오지 못했어요',`<p>${esc(message)}</p>${btn('reload','다시 불러오기','primary')}`);dock.hidden=true;}
-  async function refresh(){ const ver=++revision; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); records=list; stale=false; render(); persist(); }
-  // Mirror one saved mutation into the local list so the snapshot is current even before refresh() lands.
-  function applyLocal(method,id,result){ if(method==='DELETE'){records=records.filter(r=>String(r.id)!==String(id));return;} if(!result||typeof result!=='object'||result.id==null)return; const i=records.findIndex(r=>String(r.id)===String(result.id)); if(i<0)records.push(result); else records[i]=result; }
+  // Local write log: every committed save/remove is appended with a sequence number. A list fetch remembers the sequence
+  // at its start and, when its response lands, replays the writes committed after that point (mergeWrites), so a response
+  // that was produced before a write can never hide the new row or bring a deleted one back. Entries older than a landed
+  // fetch are dropped (the server list already reflects them).
+  let writeSeq=0; const writeLog=[];
+  const writesSince=seq=>writeLog.filter(w=>w.seq>seq);
+  function settle(list,seq){ if(!Array.isArray(list))return list; const merged=mergeWrites(list,writesSince(seq)); for(let i=writeLog.length;i--;)if(writeLog[i].seq<=seq)writeLog.splice(i,1); return merged; }
+  // Revalidation re-renders only when the merged server list differs from what is on screen (keeps focus in the add row).
+  async function refresh(){ const ver=++revision, seq=writeSeq; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); const next=settle(list,seq); const changed=stale||signature(next)!==signature(records); records=next; stale=false; if(changed){if(document.activeElement&&document.activeElement===$('#ledger-quick [name=amount]'))focusQuick=true;render();} persist(); }
+  // Mirror one saved mutation into the local list (and the write log) so the UI and the snapshot are current before refresh() lands.
+  function applyLocal(method,id,result){ if(method==='DELETE'){records=records.filter(r=>String(r.id)!==String(id));writeLog.push({seq:++writeSeq,method,id});return;} if(!result||typeof result!=='object'||result.id==null)return; const i=records.findIndex(r=>String(r.id)===String(result.id)); if(i<0)records.push(result); else records[i]=result; writeLog.push({seq:++writeSeq,method,id:result.id,record:result}); }
   // Several record mutations in a row (e.g. the budget sheet) share one refresh.
-  async function batch(ops){ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean)); for(const [method,id,data] of ops) applyLocal(method,id,await call(()=>verbs[method](id,data))); if(ops.length)persist(); try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); }
+  // The saved rows are painted right away (optimistic list = server rows + the write log); refresh() then revalidates in the background.
+  async function batch(ops){ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean)); for(const [method,id,data] of ops) applyLocal(method,id,await call(()=>verbs[method](id,data))); if(ops.length){render();persist();} try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); }
   // Google Sheets auto sync listens for this (sheets.js); one event per record kind touched.
   function changed(kinds){for(const kind of kinds)window.dispatchEvent(new CustomEvent('don:changed',{detail:{kind}}));}
   // Save without re-fetching the whole list (sheetLink bookkeeping): patch the local copy and re-render.
-  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};const i=records.findIndex(r=>String(r.id)===String(rec.id));if(i<0)records.push(rec);else records[i]=rec;render();persist();return rec;}
+  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};applyLocal(id==null?'POST':'PUT',rec.id,rec);render();persist();return rec;}
   const mutate=(method,id,data)=>batch([[method,id,data]]);
   const save=(payload,id)=>mutate(id==null?'POST':'PUT',id,payload), remove=id=>mutate('DELETE',id);
   // Boot: (1) if a snapshot exists for the last signed-in user, render it right away (no loading message) and show the small
@@ -111,7 +119,7 @@ import { createCache, signature } from './api-core.js';
   async function bootInner(ver){
     // Session check and records query start first (network / Supabase storage); the snapshot read (IndexedDB) runs
     // alongside and paints as soon as it lands — before the session resolves. Pointer user → optimistic render.
-    const meP=db.me(), listP=db.listRecords(); meP.catch(()=>{}); listP.catch(()=>{});
+    const seq=writeSeq, meP=db.me(), listP=db.listRecords(); meP.catch(()=>{}); listP.catch(()=>{});
     const user=cache.lastUser(); const snap=user?await Promise.race([cache.load(user),timeout(1500,null)]):null;
     if(ver!==revision)return;
     if(snap){email=user;records=snap.records;stale=true;render();syncing(true);}
@@ -129,7 +137,7 @@ import { createCache, signature } from './api-core.js';
     if(snap&&me.email!==user){await cache.clear();email='';records=[];stale=false;syncing(false);app.innerHTML='<p>가계부를 불러오는 중…</p>';}
     email=me.email;
     try{
-      const list=await listP;
+      const list=settle(await listP,seq);
       if(ver!==revision)return;
       if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.');
       const changed=!stale||signature(list)!==signature(records);
@@ -239,7 +247,8 @@ import { createCache, signature } from './api-core.js';
     const head=`<div class="headline"><div><h1>나의 가계부</h1></div><input aria-label="조회 월" class="month" type="month" value="${month}" id="ledger-month"></div>${tabs}${hero}`;
     if(tab==='analysis')return head+analysis();
     const kind=tab==='income'?'income':'expense';
-    const filtered=chips('home:'+kind,kind==='income'?inc:varExp);
+    const budgetMap=kind==='expense'?new Map(records.filter(r=>r.kind==='budget'&&r.month===month).map(r=>[r.category,Number(r.amount)||0])):null;
+    const filtered=chips('home:'+kind,kind==='income'?inc:varExp,budgetMap?{budgets:budgetMap}:{});
     const tools=btn('templates','템플릿','text')+(kind==='expense'?btn('budgets','예산 설정','text'):'');
     const refill=month>=todayISO().slice(0,7)&&autoSource('expense').length?btn('refill','지난달 기준 다시 채우기','text refill'):'';
     const fixedHtml=fixedExp.length||refill?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedExp))}</span>${refill}</summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}</details>`:'';
@@ -285,7 +294,7 @@ import { createCache, signature } from './api-core.js';
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();case 'page':sheet.close();page=v;tripId='';render();window.scrollTo(0,0);return;
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
-    case 'filter-more':{const key=el?.dataset.key||'';moreOpen[key]=!moreOpen[key];return render();}
+
     case 'goal-edit':return goalEdit();
     case 'cat-edit':if(r&&el)catEdit(r,el);return;
     case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(email)}</small>${btn('logout','로그아웃','text')}</div>`);
@@ -363,6 +372,8 @@ import { createCache, signature } from './api-core.js';
   sheets.init({records:()=>records,quiet,remove,notify,dialog,render:()=>render(true)});
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
+  // Test hooks for the write log / revalidation merge (tests/submenus.js "Autofill OK" block): start a list fetch by hand, save without refresh.
+  window.donData={refresh,quiet,writes:()=>writeLog.length,records:()=>records};
   // SIGNED_IN also fires when the tab returns from Google with the session in the hash; boot() is usually already running then (booting guard).
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();else if(event==='SIGNED_IN'&&!email&&!booting&&!recovery&&!$('#ledger-auth')?.dataset.busy)boot();});
   boot();

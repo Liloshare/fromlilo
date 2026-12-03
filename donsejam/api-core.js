@@ -5,6 +5,28 @@
 
 export const TABLE = 'records';
 export const COLUMNS = 'id,kind,payload';
+/** Page size for listRecords(); must not exceed the project's PostgREST max-rows (Supabase default 1000). */
+export const PAGE = 1000;
+
+/**
+ * Replay local writes that happened AFTER a list fetch started onto that (possibly stale) list, so a
+ * background refresh can never make a just-saved row disappear or resurrect a just-deleted one.
+ * writes: [{method:'POST'|'PUT'|'DELETE', id, record}] in commit order. Returns a new array; keeps order,
+ * appends unknown ids at the end (ids are compared as strings).
+ */
+export function mergeWrites(list, writes) {
+  if (!Array.isArray(writes) || !writes.length) return list;
+  let out = list.slice();
+  for (const w of writes) {
+    if (!w) continue;
+    const id = String(w.method === 'DELETE' ? w.id : w.record?.id ?? w.id);
+    if (w.method === 'DELETE') { out = out.filter(r => String(r.id) !== id); continue; }
+    if (!w.record || typeof w.record !== 'object' || w.record.id == null) continue;
+    const i = out.findIndex(r => String(r.id) === id);
+    if (i < 0) out.push(w.record); else out[i] = w.record;
+  }
+  return out;
+}
 
 const GENERIC = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 const OFFLINE = '연결하지 못했어요. 네트워크를 확인해 주세요.';
@@ -199,11 +221,22 @@ export function createApi(client, options = {}) {
     return () => data?.subscription?.unsubscribe?.();
   }
 
+  /**
+   * Whole list, paged. PostgREST caps every response at the project's max-rows (Supabase default 1000) and
+   * supabase-js does NOT follow up, so a single select() silently drops the newest rows once the account
+   * passes 1000 records — the exact "saved but the row never shows up" symptom. Page with .range() until a
+   * short page comes back.
+   */
   async function listRecords() {
-    const { data, error } = await client.from(TABLE).select(COLUMNS).order('id', { ascending: true });
-    if (error) throw translate(error);
-    if (!Array.isArray(data)) throw fail('내역 목록을 읽을 수 없어요.', 500);
-    return data.map(flatten);
+    const out = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await client.from(TABLE).select(COLUMNS).order('id', { ascending: true }).range(from, from + PAGE - 1);
+      if (error) throw translate(error);
+      if (!Array.isArray(data)) throw fail('내역 목록을 읽을 수 없어요.', 500);
+      for (const row of data) out.push(flatten(row));
+      if (data.length < PAGE) break;
+    }
+    return out;
   }
 
   async function createRecord(record) {
