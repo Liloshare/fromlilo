@@ -156,7 +156,7 @@ export function panel({ records, btn, panel: wrap, esc: e = esc }) {
   const auto = l.autoSync !== false;
   const meta = `<div class="sheets-link"><a href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">${e(l.title || SHEET_TITLE)} ↗</a><small>${l.lastSyncAt ? `마지막 동기화 · ${e(fmtTime(l.lastSyncAt))}` : '아직 내보내지 않았어요'}</small></div>`;
   const toggle = `<button type="button" class="toggle" role="switch" aria-checked="${auto}" data-ledger="sheets-autosync" data-value="${auto ? 'off' : 'on'}"><span class="knob"></span>자동 동기화 ${auto ? '켜짐' : '꺼짐'}</button>`;
-  return wrap('구글 시트 연동', meta + busy + `<div class="sheets-actions">${btn('sheets-export', '지금 전체 내보내기', 'primary')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경한 내역은 ${auto ? '3초 뒤 해당 탭만 자동으로' : '전체 내보내기를 누를 때'} 시트에 반영돼요. 연동을 해제해도 시트는 그대로 남아요.</p>`);
+  return wrap('구글 시트 연동', meta + busy + `<div class="sheets-actions"><a class="primary sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경한 내역은 ${auto ? '3초 뒤 해당 탭만 자동으로' : '전체 내보내기를 누를 때'} 시트에 반영돼요. 연동을 해제해도 시트는 그대로 남아요.</p>`);
 }
 function setBusy(text) { state.busy = text; state.ctx?.render(); }
 // Non-blocking toast with an action button (used when a sync needs a Google login click).
