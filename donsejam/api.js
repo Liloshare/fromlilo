@@ -11,7 +11,13 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 
 const impl = createApi(supabase);
 
-export const { me, login, signup, logout, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, request, session } = impl;
+export const { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session } = impl;
+
+/** True when the URL still carries OAuth/magic-link session params that supabase-js consumed (hash access_token or ?code=). */
+export function hasAuthParams() {
+  if (typeof location === 'undefined') return false;
+  return /(^|[#&])(access_token|refresh_token|provider_token)=/.test(location.hash) || /(^|[?&])code=/.test(location.search);
+}
 
 /** True when the page was opened from a password-recovery mail (hash carries type=recovery). */
 export function isRecoveryUrl() {

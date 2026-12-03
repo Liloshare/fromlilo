@@ -13,7 +13,7 @@ import { createCache, signature } from './api-core.js';
   // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
   const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'여행',stats:'통계'};
-  let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', focusQuick=false, authNote='', recovery=db.isRecoveryUrl();
+  let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', focusQuick=false, authNote='', recovery=db.isRecoveryUrl(), booting=false;
   // Stale-while-revalidate: the last list is kept per user (IndexedDB → localStorage fallback) so a warm open renders at once
   // and only the background refresh goes to the network. `stale` is true while the screen shows the snapshot.
   const cache=createCache(); let stale=false;
@@ -103,7 +103,12 @@ import { createCache, signature } from './api-core.js';
   // A different user or a dead session wipes the snapshot. A network error while the snapshot is on screen just toasts.
   async function boot(){
     const bad=db.urlError();if(bad){clearHash();notify(bad);}
-    const ver=++revision;
+    const ver=++revision; booting=true;
+    try{await bootInner(ver);}finally{if(ver===revision)booting=false;}
+  }
+  // Strip OAuth/magic-link params once supabase-js has consumed them (detectSessionInUrl), so a reload cannot replay them.
+  function clearAuthParams(){if(typeof db.hasAuthParams==='function'&&db.hasAuthParams())history.replaceState(null,'',location.pathname);}
+  async function bootInner(ver){
     // Session check and records query start first (network / Supabase storage); the snapshot read (IndexedDB) runs
     // alongside and paints as soon as it lands — before the session resolves. Pointer user → optimistic render.
     const meP=db.me(), listP=db.listRecords(); meP.catch(()=>{}); listP.catch(()=>{});
@@ -113,11 +118,13 @@ import { createCache, signature } from './api-core.js';
     let me;
     try{me=await meP;}catch(e){
       if(ver!==revision)return;
+      clearAuthParams();
       if(e.status===401){reset();return;}
       if(snap){syncing(false);notify(e.message);return;}
       loadError(e.message);return;
     }
     if(ver!==revision)return;
+    clearAuthParams();
     if(!me?.email){reset();return;}
     if(snap&&me.email!==user){await cache.clear();email='';records=[];stale=false;syncing(false);app.innerHTML='<p>가계부를 불러오는 중…</p>';}
     email=me.email;
@@ -137,7 +144,10 @@ import { createCache, signature } from './api-core.js';
     }
   }
   const SPACE='<div class="rings" aria-hidden="true"><svg viewBox="0 0 400 400" width="400" height="400"><g class="orb"><circle cx="200" cy="200" r="72"/><circle cx="200" cy="200" r="114"/><circle cx="200" cy="200" r="158"/></g><path class="moon" d="M236 330a32 32 0 1 1-28-49 26 26 0 0 0 28 49z"/><g class="orbit o1"><circle cx="272" cy="200" r="5" fill-opacity=".7"/></g><g class="orbit o2"><g transform="translate(200,86)"><circle r="7" fill-opacity=".45"/><ellipse rx="14" ry="4" transform="rotate(-24)" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/></g></g><g class="orbit o3"><circle cx="42" cy="200" r="3.5" fill-opacity=".3"/><g transform="translate(300,315)" fill-opacity=".45"><circle r="1.6"/><circle cx="7" cy="-4" r="1.2"/><circle cx="3" cy="7" r="1"/></g></g><g class="orbit o4"><circle cx="200" cy="314" r="9" fill-opacity=".35"/></g><g class="orbit o5"><circle cx="128" cy="200" r="3" fill-opacity=".6"/></g></svg></div>';
-  function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p>${SPACE}</section><section class="panel auth"><h2>${title}</h2><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button></form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}</section>`;}
+  // Legal pages (static/privacy.html, static/terms.html) — linked from the login footer, the signup consent line and the bottom of 설정.
+  const LEGAL_LINKS='<a href="./privacy.html">개인정보처리방침</a> · <a href="./terms.html">이용약관</a>', SUPPORT_EMAIL='dmagk33@gmail.com';
+  const GOOGLE_G='<svg class="g-mark" viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+  function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잼에 차곡차곡 기록해요.</p>${SPACE}</section><section class="panel auth"><h2>${title}</h2>${btn('google',GOOGLE_G+'<span>Google로 계속하기</span>','google')}<p class="or" aria-hidden="true"><span>또는 이메일로</span></p><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label><label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button>${signup?`<p class="consent">가입하면 <a href="./terms.html">이용약관</a>과 <a href="./privacy.html">개인정보처리방침</a>에 동의한 것으로 봅니다.</p>`:''}</form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}<p class="legal-links">${LEGAL_LINKS}</p></section>`;}
   // Password recovery: opened from the reset mail (hash type=recovery → Supabase signs the user in); set a new password before using the app.
   function recover(){return `<section class="panel auth"><h2>새 비밀번호 설정</h2><p class="hint">비밀번호 재설정 링크로 들어오셨어요. 새 비밀번호를 정해 주세요.</p><form id="ledger-recover"><label>새 비밀번호<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>새 비밀번호 확인<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label><p class="error" role="alert"></p><button class="primary">비밀번호 바꾸기</button></form>${btn('recover-cancel','취소','text')}</section>`;}
   // One-line transaction row: [emoji] [label] [category pill] … [amount]. The row is a div (role=button) so the pill can be its own
@@ -268,6 +278,10 @@ import { createCache, signature } from './api-core.js';
     dialog((budget?'예산':kind==='template'?'템플릿':names[kind])+(edit.id==null?' 추가':' 수정'),`<form id="ledger-entry">${input(budget?'예산 월':'날짜',budget?'month':'date',budget?'month':'date',budget?(r.month||month):copy?todayISO():(r.date||(month===todayISO().slice(0,7)?todayISO():month+'-01')),'required')}${budget?'':input('내역 이름','label','text',r.label,'required maxlength="100"')}${input('금액 (원)','amount','number',r.amount,'required min="1" step="1" max="9007199254740991" inputmode="numeric"')}${input('카테고리','category','text',r.category,'required maxlength="80" list="ledger-categories"')}<datalist id="ledger-categories">${[...new Set(records.filter(x=>x.kind===target).map(x=>x.category).filter(Boolean))].map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>${budget?'':`<label>구분<select name="flow"><option value="variable">변동</option><option value="fixed" ${r.flow==='fixed'?'selected':''}>고정</option></select></label>${input('메모 (선택)','memo','text',r.memo,'maxlength="500"')}`}<p class="error" role="alert"></p><button class="primary">저장</button>${edit.id==null?'':btn('delete','삭제','danger',edit.id)}</form>`);}
   async function act(action,v,el){if(action.startsWith('sheets-'))return sheets.act(action,v,el);const r=records.find(x=>String(x.id)===v);switch(action){
     case 'reload':return boot();case 'close':return sheet.close();case 'auth-mode':signup=!signup;authNote='';return render();
+    // Google OAuth: Supabase redirects the whole tab; a disabled provider only toasts (translate() → '구글 로그인이 아직 준비되지 않았어요').
+    case 'google':await db.signInWithGoogle();return;
+    // 탈퇴: wipe every record (RLS: own rows only) → sign out → explain how to get the auth account itself removed (needs the operator; no server function here).
+    case 'delete-account':{if(!confirm('모든 가계부 기록을 지우고 로그아웃할까요? 되돌릴 수 없어요.'))return;if(!confirm('정말 삭제할까요? 기록 '+records.length+'건이 모두 사라져요.'))return;await call(db.deleteAllRecords);await db.logout().catch(()=>{});reset();authNote='가계부 기록을 모두 삭제하고 로그아웃했어요. 계정(이메일)까지 지우려면 '+SUPPORT_EMAIL+' 로 가입 이메일을 적어 보내 주세요. 확인 후 바로 삭제해 드려요.';render();notify('기록을 모두 삭제했어요.');return;}
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();case 'page':sheet.close();page=v;tripId='';render();window.scrollTo(0,0);return;
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
@@ -349,7 +363,8 @@ import { createCache, signature } from './api-core.js';
   sheets.init({records:()=>records,quiet,remove,notify,dialog,render:()=>render(true)});
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
-  db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();});
+  // SIGNED_IN also fires when the tab returns from Google with the session in the hash; boot() is usually already running then (booting guard).
+  db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();else if(event==='SIGNED_IN'&&!email&&!booting&&!recovery&&!$('#ledger-auth')?.dataset.busy)boot();});
   boot();
   if(document.readyState==='complete')swRegister();else window.addEventListener('load',swRegister,{once:true});
 })();

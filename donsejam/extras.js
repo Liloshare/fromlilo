@@ -70,7 +70,9 @@
       const icons=panel('카테고리 아이콘',iconRows.length?`<details class="more icons"><summary>아이콘 바꾸기 · ${iconRows.length}개 카테고리</summary><form id="ledger-icons"><p class="muted">카테고리 이름으로 아이콘을 자동으로 고르고, 여기서 바꾼 이모지가 우선 적용돼요. 비우면 기본 아이콘으로 돌아가요.</p><div id="icon-rows">${iconRows.join('')}</div><p class="error" role="alert"></p><button class="primary">저장</button></form></details>`:empty('지출이나 수입을 기록하면 카테고리별 아이콘을 바꿀 수 있어요.'));
       // Google Sheets link panel comes from sheets.js (renders from records alone, so it works even when Google is unreachable).
       let sheetsPanel='';try{sheetsPanel=typeof sheets?.panel==='function'?sheets.panel({records,esc,btn,panel,empty}):'';}catch(e){sheetsPanel=panel('구글 시트 연동',empty('구글 시트 연동 화면을 불러오지 못했어요.'));}
-      return templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel;
+      // Account panel: 탈퇴 wipes every record then signs out (app.js 'delete-account', double confirm); legal pages linked at the very bottom.
+      const account=panel('계정',`<p class="muted">기록은 Supabase(AWS 서울 리전)에 본인만 접근 가능한 행 단위 보안(RLS)으로 저장돼요. 탈퇴하면 가계부 기록 ${records.length}건이 모두 즉시 삭제되고 로그아웃돼요.</p>${btn('delete-account','탈퇴(계정·데이터 삭제)','danger')}<p class="legal-links"><a href="./privacy.html">개인정보처리방침</a> · <a href="./terms.html">이용약관</a></p>`);
+      return templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
     }
     if (page==='travel') {
       const trips=of('trip').sort((a,b)=>String(b.date).localeCompare(String(a.date)) || Number(b.id)-Number(a.id));

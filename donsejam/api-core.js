@@ -8,6 +8,7 @@ export const COLUMNS = 'id,kind,payload';
 
 const GENERIC = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 const OFFLINE = '연결하지 못했어요. 네트워크를 확인해 주세요.';
+export const GOOGLE_UNAVAILABLE = '구글 로그인이 아직 준비되지 않았어요';
 
 /** DB row → app record. Flat fields come from payload; kind/id win over payload copies. */
 export function flatten(row) {
@@ -49,6 +50,8 @@ export function translate(error, context = '') {
   }
   if (context === 'password' && msg.includes('same password')) return fail('이전과 다른 비밀번호를 입력해 주세요.', 400, error);
   if (context === 'password' && msg.includes('password')) return fail('비밀번호는 8자 이상이어야 해요.', 400, error);
+  // OAuth provider switched off in the Supabase dashboard ("Unsupported provider: provider is not enabled", 400).
+  if (context === 'oauth' && (msg.includes('provider') || status === 400 || status === 422)) return fail(GOOGLE_UNAVAILABLE, 400, error);
   if (status === 401 || code === 'PGRST301' || msg.includes('jwt') || msg.includes('not authenticated') || msg.includes('session')) return fail('다시 로그인해 주세요.', 401, error);
   if (status === 404 || code === 'PGRST116') return fail('요청한 항목을 찾을 수 없어요.', 404, error);
   if (status === 400 || code.startsWith('22') || code.startsWith('23')) return fail('입력 내용을 확인해 주세요.', 400, error);
@@ -165,6 +168,20 @@ export function createApi(client, options = {}) {
     return { ok: true };
   }
 
+  /** Google OAuth (implicit flow): the browser leaves for accounts.google.com and comes back to redirectTo with the session in the hash. */
+  async function signInWithGoogle() {
+    const { data, error } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectTo() } });
+    if (error) throw translate(error, 'oauth');
+    return { url: data?.url || '' };
+  }
+
+  /** Delete every row the signed-in user owns (RLS scopes the statement to owner = auth.uid()). Used by 탈퇴. */
+  async function deleteAllRecords() {
+    const { data, error } = await client.from(TABLE).delete().gte('id', 0).select('id');
+    if (error) throw translate(error);
+    return { deleted: Array.isArray(data) ? data.length : 0 };
+  }
+
   async function resetPassword(email) {
     const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: redirectTo() });
     if (error) throw translate(error, 'reset');
@@ -232,5 +249,5 @@ export function createApi(client, options = {}) {
     throw fail('요청한 항목을 찾을 수 없어요.', 404);
   }
 
-  return { me, login, signup, logout, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, request, session };
+  return { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session };
 }
