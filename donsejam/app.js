@@ -104,10 +104,12 @@ import { createCache, signature } from './api-core.js';
   async function boot(){
     const bad=db.urlError();if(bad){clearHash();notify(bad);}
     const ver=++revision;
+    // Session check and records query start first (network / Supabase storage); the snapshot read (IndexedDB) runs
+    // alongside and paints as soon as it lands — before the session resolves. Pointer user → optimistic render.
+    const meP=db.me(), listP=db.listRecords(); meP.catch(()=>{}); listP.catch(()=>{});
     const user=cache.lastUser(); const snap=user?await Promise.race([cache.load(user),timeout(1500,null)]):null;
     if(ver!==revision)return;
     if(snap){email=user;records=snap.records;stale=true;render();syncing(true);}
-    const meP=db.me(), listP=db.listRecords(); listP.catch(()=>{});
     let me;
     try{me=await meP;}catch(e){
       if(ver!==revision)return;
@@ -280,6 +282,8 @@ import { createCache, signature } from './api-core.js';
     case 'refill':{const ops=autoOps('expense',true);if(!ops.length){notify('추가할 고정지출이 없어요.');return;}await batch(ops);notify(`고정지출 ${ops.length}건을 지난달 기준으로 채웠어요.`);return;}
     case 'delete':if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;await remove(v);sheet.close();notify('삭제했어요.');return;
     case 'logout':await db.logout();reset();return;
+    case 'sw-update':if(swWaiting)swWaiting.postMessage({type:'SKIP_WAITING'});else location.reload();return;
+    case 'sw-toast-close':document.getElementById('sw-toast')?.remove();return;
   }}
   // Budget sheet save: upsert per category for the viewed month (and the rest of the year if asked); blank/0 or ✕ deletes.
   function budgetOps(f,fields){
@@ -335,9 +339,17 @@ import { createCache, signature } from './api-core.js';
     else if(edit.extra){const {kind,id,original}=edit;await save(window.extras.payload(kind,fields,original),id);sheet.close();notify('저장했어요.');}
     else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
   }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
+  // App-shell service worker (sw.js beside index.html; scope ./). A waiting worker = a newer deploy: show a small toast whose
+  // button tells it to take over, then reload once the controller changes. Skipped where SWs are unavailable (http, old browsers).
+  let swWaiting=null;
+  function swToast(){if(document.getElementById('sw-toast'))return;const el=document.createElement('div');el.id='sw-toast';el.setAttribute('role','status');el.innerHTML=`<span>새 버전이 있어요</span>${btn('sw-update','새로고침','primary')}${btn('sw-toast-close','✕','text')}`;document.body.appendChild(el);}
+  function swTrack(reg){const w=reg.waiting;if(w&&navigator.serviceWorker.controller){swWaiting=w;swToast();}reg.addEventListener('updatefound',()=>{const nw=reg.installing;nw?.addEventListener('statechange',()=>{if(nw.state==='installed'&&navigator.serviceWorker.controller){swWaiting=nw;swToast();}});});}
+  function swRegister(){if(!('serviceWorker' in navigator)||window.donNoSW)return;let reloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swWaiting&&!reloading){reloading=true;location.reload();}});navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(swTrack).catch(()=>{});}
+  window.donSW={register:swRegister,toast:swToast,waiting:()=>swWaiting};
   sheets.init({records:()=>records,quiet,remove,notify,dialog,render:()=>render(true)});
-  // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at the snapshot store.
-  window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),lastUser:()=>cache.lastUser()};
+  // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
+  window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();});
   boot();
+  if(document.readyState==='complete')swRegister();else window.addEventListener('load',swRegister,{once:true});
 })();

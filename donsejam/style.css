@@ -105,3 +105,6 @@ input,select,textarea{border-color:#e1e7ec;background:#f7f9fb;border-radius:12px
 .sheets-open{text-align:center;text-decoration:none;box-sizing:border-box}
 /* background refresh indicator (stale-while-revalidate boot): tiny pulsing dot + text beside the brand */
 .sync-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;letter-spacing:0;color:var(--quiet);text-shadow:none;white-space:nowrap}.sync-dot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--neon2);animation:syncpulse 1.1s ease-in-out infinite}@keyframes syncpulse{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.sync-dot::before{animation:none}}
+
+/* SW update toast: same look as #sheets-toast */
+#sw-toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;width:max-content;max-width:min(92vw,460px);background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 10px 10px 14px;box-shadow:0 10px 30px rgba(20,40,60,.22);z-index:5;font-size:14px}#sw-toast .primary{width:auto;padding:8px 12px;font-size:13px;white-space:nowrap}#sw-toast .text{padding:6px 8px;color:var(--quiet)}#notice:not(:empty)~#sw-toast{bottom:156px}
