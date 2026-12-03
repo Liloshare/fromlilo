@@ -35,7 +35,7 @@ import { createCache, signature, mergeWrites } from './api-core.js';
   categoryEmoji.builtin=builtinEmoji;
   window.categoryEmoji=categoryEmoji;
   const icon=(category,kind)=>`<span class="row-icon" aria-hidden="true">${esc(categoryEmoji(category,kind))}</span>`;
-  const autoTag=r=>r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
+  const autoTag=r=>r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
   // Category filter strip: one compact row of chips ('🛒 마트 125,000', no count) that scrolls horizontally on phones and wraps
   // at ≥600px; state per list key survives re-renders; categories come from the records themselves. opts.by groups by something
   // other than category (travel payer); opts.pills renders the payer pill row; opts.budgets (Map category → amount for the viewed
@@ -166,27 +166,58 @@ import { createCache, signature, mergeWrites } from './api-core.js';
   function dayHead(date){const d=String(date||'');const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d);if(!m)return d||'날짜 없음';const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[dt.getDay()]})`;}
   // Rows grouped under slim date headers (newest day first), so the per-row date line can go.
   function rows(list){if(!list.length)return empty('아직 기록이 없어요. 첫 내역을 추가해 보세요.');const sorted=list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));let out='',cur=null;for(const r of sorted){const d=String(r.date||'');if(d!==cur){cur=d;out+=`<div class="day-head">${esc(dayHead(d))}</div>`;}out+=txn(r);}return out;}
-  // --- Recurring defaults: fixed expenses and saving/investment contributions roll into the current/future viewed month once,
-  // copied from the most recent earlier month that has them (auto:true until edited). Past months are never filled.
-  const autoDone=new Set();
+  // --- Recurring items (the spreadsheet's fixed list): kind='fixedItem' {label,category,amount,day?,active} and
+  // kind='recurringItem' {target:'saving'|'investment',label,contribution,active}, managed in 설정. Every viewed month that is
+  // the current month or later gets exactly one row per active item (auto:true until edited); past months are never touched.
+  // Keys are case/whitespace-insensitive (category+label for expenses, kind+label for saving/investment) and checked against
+  // the FULL list, so legacy duplicates count as "present" and are never multiplied. Deleting a month's row does not bring
+  // it back within the session (`generated`); use 중지 in 설정 to stop an item for good.
+  const norm=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
   const recMonth=r=>r.kind==='expense'?String(r.date).slice(0,7):String(r.month||'');
-  const isRecurring=r=>r.kind!=='expense'||r.flow==='fixed';
-  const recKey=r=>`${r.category||''}|${r.label||''}`;
-  function autoSource(kind){const rows=records.filter(r=>r.kind===kind&&isRecurring(r)&&recMonth(r)<month);if(!rows.length)return [];const src=rows.reduce((a,r)=>recMonth(r)>a?recMonth(r):a,'');return rows.filter(r=>recMonth(r)===src);}
-  function autoOps(kind,onlyMissing){
-    const have=records.filter(r=>r.kind===kind&&isRecurring(r)&&recMonth(r)===month);
-    if(have.length&&!onlyMissing)return [];
-    const seen=new Set(have.map(recKey));
-    return autoSource(kind).filter(r=>!seen.has(recKey(r))).map(r=>['POST',null,kind==='expense'
-      ?{kind,flow:'fixed',date:month+'-01',category:r.category,label:r.label,amount:r.amount,...(r.memo?{memo:r.memo}:{}),auto:true}
-      :{kind,month,label:r.label,contribution:r.contribution,gain:0,auto:true}]);
-  }
-  async function autofill(){
-    if(!email||stale||month<todayISO().slice(0,7))return;
+  const isRecurring=r=>r.kind==='saving'||r.kind==='investment'||(r.kind==='expense'&&r.flow==='fixed');
+  const rowKey=r=>r.kind==='expense'?`e|${norm(r.category)}|${norm(r.label)}`:`${r.kind}|${norm(r.label)}`;
+  const itemKey=it=>it.kind==='fixedItem'?`e|${norm(it.category)}|${norm(it.label)}`:`${it.target}|${norm(it.label)}`;
+  const isItem=r=>(r.kind==='fixedItem'||r.kind==='recurringItem');
+  const activeItems=()=>records.filter(r=>isItem(r)&&r.active!==false);
+  const itemDate=it=>{const d=Number(it.day);return month+'-'+String(d>=1&&d<=31?Math.min(d,lastDay(month)):1).padStart(2,'0');};
+  // One-time migration: no items yet and no `migration` marker for the kind → derive the list from the most recent month that
+  // has rows of that kind (distinct keys), then write the marker so the list is never re-derived once the user edits it.
+  function migrateOps(){
     const ops=[];
-    // Flag a month+kind only when rows are actually posted, so a source added later in the session still rolls over.
-    for(const kind of ['expense','saving','investment']){const k=month+':'+kind;if(autoDone.has(k))continue;const o=autoOps(kind,false);if(!o.length)continue;autoDone.add(k);ops.push(...o);}
-    if(ops.length)await batch(ops);
+    for(const target of ['expense','saving','investment']){
+      const itemKind=target==='expense'?'fixedItem':'recurringItem';
+      if(records.some(r=>r.kind===itemKind&&(target==='expense'||r.target===target))||records.some(r=>r.kind==='migration'&&r.name===target))continue;
+      const rows=records.filter(r=>r.kind===target&&isRecurring(r)&&recMonth(r));if(!rows.length)continue;
+      const src=rows.reduce((a,r)=>recMonth(r)>a?recMonth(r):a,''), seen=new Set();
+      for(const r of rows.filter(r=>recMonth(r)===src)){const k=rowKey(r);if(seen.has(k))continue;seen.add(k);
+        ops.push(['POST',null,target==='expense'?{kind:'fixedItem',label:r.label,category:r.category,amount:Number(r.amount)||0,active:true}:{kind:'recurringItem',target,label:r.label,contribution:Number(r.contribution)||0,active:true}]);}
+      ops.push(['POST',null,{kind:'migration',name:target,source:src}]);
+    }
+    return ops;
+  }
+  const generated=new Set();
+  function generateOps(){
+    const have=new Set(records.filter(r=>isRecurring(r)&&recMonth(r)===month).map(rowKey)), keys=[], ops=[];
+    for(const it of activeItems()){
+      const k=itemKey(it), mk=month+'|'+k;
+      if(have.has(k)||generated.has(mk))continue;
+      have.add(k);keys.push(mk);
+      ops.push(['POST',null,it.kind==='fixedItem'
+        ?{kind:'expense',flow:'fixed',date:itemDate(it),category:it.category,label:it.label,amount:Number(it.amount)||0,auto:true}
+        :{kind:it.target,month,label:it.label,contribution:Number(it.contribution)||0,gain:0,auto:true}]);
+    }
+    return {ops,keys};
+  }
+  let recurBusy=false;
+  async function autofill(){
+    if(!email||stale||recurBusy)return;
+    recurBusy=true; let did=false;
+    try{
+      const mig=migrateOps();if(mig.length){did=true;await batch(mig);}
+      if(month>=todayISO().slice(0,7)){const {ops,keys}=generateOps();if(ops.length){did=true;await batch(ops);for(const k of keys)generated.add(k);}}
+    }finally{recurBusy=false;}
+    // The viewed month may have changed while the writes were in flight (renders during the batch were skipped by the flag).
+    if(did)await autofill();
   }
   // --- Inline quick-add row (variable expense / income). State per kind survives re-renders; date resets when the viewed month changes.
   const quick={};
@@ -250,8 +281,9 @@ import { createCache, signature, mergeWrites } from './api-core.js';
     const budgetMap=kind==='expense'?new Map(records.filter(r=>r.kind==='budget'&&r.month===month).map(r=>[r.category,Number(r.amount)||0])):null;
     const filtered=chips('home:'+kind,kind==='income'?inc:varExp,budgetMap?{budgets:budgetMap}:{});
     const tools=btn('templates','템플릿','text')+(kind==='expense'?btn('budgets','예산 설정','text'):'');
-    const refill=month>=todayISO().slice(0,7)&&autoSource('expense').length?btn('refill','지난달 기준 다시 채우기','text refill'):'';
-    const fixedHtml=fixedExp.length||refill?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedExp))}</span>${refill}</summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}</details>`:'';
+    // Fixed rows come from the 고정지출 항목 list (설정); the section links there instead of offering a refill.
+    const manage=`<p class="fixed-manage">${btn('page','고정지출 항목 관리 ›','text','settings')}</p>`;
+    const fixedHtml=fixedExp.length||records.some(r=>r.kind==='fixedItem')?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedExp))}</span></summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}${manage}</details>`:'';
     const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+quickForm(kind)+rows(filtered.rows)+fixedHtml;
     return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
   }
@@ -302,7 +334,9 @@ import { createCache, signature, mergeWrites } from './api-core.js';
     case 'use':{if(!r)return;stash();const q=quickState(r.target);q.category=r.category||'';q.label=r.label||'';q.amount=r.amount??'';sheet.close();if(page!=='home'||tab!==r.target){page='home';tab=r.target;}focusQuick=true;return render(true);}
     case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt));removedBudgets.delete(cat);c.value='';a.value='';c.focus();return;}
     case 'brow-remove':{const row=el.closest('.brow');removedBudgets.add(row.dataset.cat);row.remove();return;}
-    case 'refill':{const ops=autoOps('expense',true);if(!ops.length){notify('추가할 고정지출이 없어요.');return;}await batch(ops);notify(`고정지출 ${ops.length}건을 지난달 기준으로 채웠어요.`);return;}
+    // 고정지출/저축·투자 항목 (설정): 중지/재개 toggles generation for future months; 삭제 removes the item (existing month rows stay).
+    case 'item-toggle':{if(!r)return;const p={...r,active:r.active===false};delete p.id;await save(p,r.id);notify(p.active?'항목을 다시 켰어요.':'항목을 중지했어요. 다음 달부터 추가되지 않아요.');return;}
+    case 'item-delete':if(!r)return;if(!confirm('이 항목을 지울까요? 이미 기록된 달의 내역은 그대로 남아요.'))return;await remove(r.id);notify('항목을 지웠어요.');return;
     case 'delete':if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;await remove(v);sheet.close();notify('삭제했어요.');return;
     case 'logout':await db.logout();reset();return;
     case 'sw-update':if(swWaiting)swWaiting.postMessage({type:'SKIP_WAITING'});else location.reload();return;
@@ -347,7 +381,20 @@ import { createCache, signature, mergeWrites } from './api-core.js';
   document.addEventListener('change',e=>{if(e.target.id==='trip-choice'){tripId=e.target.value;render();}if(e.target.id==='ledger-month'){if(/^\d{4}-\d{2}$/.test(e.target.value))month=e.target.value;render();}});
   // Category icon form (Settings): blank or the built-in emoji removes the override; anything else upserts a categoryIcon record.
   function iconOps(f){const ops=[];for(const row of f.querySelectorAll('.icon-row')){const c=row.dataset.cat,v=row.querySelector('input').value.trim(),cur=records.find(r=>r.kind==='categoryIcon'&&r.category===c);if(v.length>8)throw Error('아이콘은 이모지 하나만 넣어 주세요.');if(!v||v===builtinEmoji(c,row.dataset.kind)){if(cur)ops.push(['DELETE',cur.id]);}else if(!cur)ops.push(['POST',null,{kind:'categoryIcon',category:c,emoji:v}]);else if(String(cur.emoji).trim()!==v)ops.push(['PUT',cur.id,{kind:'categoryIcon',category:c,emoji:v}]);}return ops;}
-  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-quick','ledger-budgets','ledger-icons','ledger-forgot','ledger-recover','ledger-sheet-link'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+  // 고정지출 항목 / 저축·투자 항목 forms (Settings): one PUT per edited row, one POST for a filled-in new row; blanks are ignored.
+  function itemOps(f){
+    const fixed=f.id==='ledger-items', kind=fixed?'fixedItem':'recurringItem', ops=[];
+    const read=row=>{const v=n=>row.querySelector(`[name="${n}"]`)?.value??'';const o={kind,label:v('label').trim(),active:true};
+      if(fixed){o.category=v('category').trim();o.amount=Number(v('amount'));const d=Number(v('day'));if(v('day').trim()&&d>=1&&d<=31)o.day=d;}else{o.target=v('target');o.contribution=Number(v('contribution'));}return o;};
+    const valid=o=>!!o.label&&(fixed?!!o.category&&Number.isSafeInteger(o.amount)&&o.amount>=0:['saving','investment'].includes(o.target)&&Number.isSafeInteger(o.contribution)&&o.contribution>=0);
+    for(const row of f.querySelectorAll('.item-row[data-id]')){const cur=records.find(r=>String(r.id)===row.dataset.id);if(!cur)continue;const o=read(row);o.active=cur.active!==false;
+      if(!valid(o))throw Error(fixed?'항목 이름, 분류, 금액을 확인해 주세요.':'항목 이름과 납입액을 확인해 주세요.');
+      if(['label','category','amount','day','target','contribution','active'].some(k=>(o[k]??null)!==(cur[k]??null)))ops.push(['PUT',cur.id,o]);}
+    const nw=f.querySelector('.item-row.new');
+    if(nw&&[...nw.querySelectorAll('input')].some(i=>i.value.trim())){const o=read(nw);if(!valid(o))throw Error(fixed?'새 항목의 이름, 분류, 금액을 모두 입력해 주세요.':'새 항목의 이름과 납입액을 입력해 주세요.');ops.push(['POST',null,o]);}
+    return ops;
+  }
+  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-quick','ledger-budgets','ledger-icons','ledger-items','ledger-recurring','ledger-forgot','ledger-recover','ledger-sheet-link'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
@@ -359,6 +406,7 @@ import { createCache, signature, mergeWrites } from './api-core.js';
       notify(`${names[kind]}을 추가했어요.`);}
     else if(f.id==='ledger-budgets'){const ops=budgetOps(f,fields);await batch(ops);sheet.close();notify(ops.length?'예산을 저장했어요.':'바뀐 내용이 없어요.');}
     else if(f.id==='ledger-icons'){const ops=iconOps(f);await batch(ops);notify(ops.length?'아이콘을 저장했어요.':'바뀐 내용이 없어요.');}
+    else if(f.id==='ledger-items'||f.id==='ledger-recurring'){const ops=itemOps(f);await batch(ops);notify(ops.length?'항목을 저장했어요. 다음 달부터 새 금액으로 추가돼요.':'바뀐 내용이 없어요.');}
     else if(edit.extra){const {kind,id,original}=edit;await save(window.extras.payload(kind,fields,original),id);sheet.close();notify('저장했어요.');}
     else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
   }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
@@ -373,7 +421,7 @@ import { createCache, signature, mergeWrites } from './api-core.js';
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
   // Test hooks for the write log / revalidation merge (tests/submenus.js "Autofill OK" block): start a list fetch by hand, save without refresh.
-  window.donData={refresh,quiet,writes:()=>writeLog.length,records:()=>records};
+  window.donData={refresh,quiet,writes:()=>writeLog.length,records:()=>records,resetGenerated:()=>generated.clear()};
   // SIGNED_IN also fires when the tab returns from Google with the session in the hash; boot() is usually already running then (booting guard).
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();else if(event==='SIGNED_IN'&&!email&&!booting&&!recovery&&!$('#ledger-auth')?.dataset.busy)boot();});
   boot();

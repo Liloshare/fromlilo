@@ -39,7 +39,14 @@
 .row-icon{flex:0 0 auto;width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:19px;line-height:1;background:#e8f6ee;border-radius:12px;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif}
 .fchip>span{display:inline-flex;align-items:center;gap:4px}.cemoji{font-style:normal;font-size:13px;line-height:1;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif}
 .auto-tag{font-style:normal;font-size:10px;font-weight:700;line-height:1.4;background:#fff3d6;color:#8a6410;border-radius:6px;padding:1px 5px;vertical-align:middle;white-space:nowrap}
-.more.fixed summary{flex-wrap:wrap;align-items:center;gap:4px 8px}.more.fixed summary::after{content:none}.more.fixed summary>span{flex:1 1 auto;display:flex;justify-content:space-between;gap:8px}.more.fixed summary>span::after{content:'+';font-weight:400}.more.fixed[open] summary>span::after{content:'−'}.refill{font-size:12px;padding:4px 9px;border-radius:8px;background:#f3faf7;white-space:nowrap;margin-left:auto}
+.more.fixed summary{flex-wrap:wrap;align-items:center;gap:4px 8px}.more.fixed summary::after{content:none}.more.fixed summary>span{flex:1 1 auto;display:flex;justify-content:space-between;gap:8px}.more.fixed summary>span::after{content:'+';font-weight:400}.more.fixed[open] summary>span::after{content:'−'}.fixed-manage{margin:8px 0 0;text-align:right}.fixed-manage .text{font-size:12px;padding:4px 6px}
+/* 고정지출 항목 / 저축·투자 월 납입 항목 (Settings): inline-editable rows; the dashed last row adds a new item. */
+.item-head,.item-row{display:grid;grid-template-columns:1.3fr 1fr 1fr 60px 44px 32px;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.item-row.rec{grid-template-columns:76px 1.3fr 1fr 44px 32px}.item-head{border-top:none;font-size:11px;color:var(--quiet);padding-bottom:2px}.item-head span:nth-child(3),.item-head span:nth-child(4){text-align:right}
+.item-row input,.item-row select{width:100%;min-width:0;padding:8px 8px;font-size:14px}.item-row input[type=number]{text-align:right}.item-row .text{padding:6px 2px;font-size:12px;white-space:nowrap}.item-row .icon{padding:6px 4px;text-align:center}
+.item-row.off input,.item-row.off select{opacity:.45;text-decoration:line-through}.item-row.new{border-top:1px dashed #cbddd5}.item-row.new input,.item-row.new select{background:#fbfdfc}
+#ledger-items .primary,#ledger-recurring .primary{margin-top:10px}
+@media(max-width:400px){.item-head,.item-row{grid-template-columns:1.2fr 1fr .9fr 46px 40px 26px;gap:4px}.item-row input,.item-row select{padding:8px 5px;font-size:13px}}
 .icon-row .row-icon{width:34px;height:34px;font-size:17px}.icon-row input{width:72px;text-align:center;padding:7px 8px;font-size:17px}.more.icons form{margin-top:4px}
 @media(max-width:360px){.row-icon{width:34px;height:34px;font-size:17px}}
 /* Supabase auth extras: signup note, recovery hint, forgot-password link */
@@ -69,7 +76,7 @@
 .panel{border:0;box-shadow:var(--card-shadow);border-radius:26px}dialog{border:0;border-radius:26px;box-shadow:0 24px 80px rgba(8,40,70,.35)}dialog::backdrop{background:rgba(10,45,70,.55)}
 input,select,textarea{border-color:#e1e7ec;background:#f7f9fb;border-radius:12px}:focus-visible{outline-color:var(--neon2)}
 .primary{background:var(--neon-grad);border-radius:999px;box-shadow:var(--glow);font-weight:750;letter-spacing:-.2px;padding:13px}.quick .add{background:var(--neon-grad);color:#fff;border-radius:999px;box-shadow:0 6px 16px rgba(34,211,160,.35)}
-.quick,.stat-card,.fcard,.trend-m.now,.tile,.refill{background:var(--mint)}.stat-card.pos{background:#e9fcf4}.stat-card.pos strong{color:var(--brand)}.stat-card.neg{background:#fff1ee}.stat-card.neg strong,.neg,.budget-line .neg,.error,.danger{color:#d64545}
+.quick,.stat-card,.fcard,.trend-m.now,.tile{background:var(--mint)}.stat-card.pos{background:#e9fcf4}.stat-card.pos strong{color:var(--brand)}.stat-card.neg{background:#fff1ee}.stat-card.neg strong,.neg,.budget-line .neg,.error,.danger{color:#d64545}
 .chip,.row-icon,.pct,.auth .note{background:#e9fcf4;color:var(--brand)}.fchip{background:var(--mint)}.fchip[aria-pressed=true],.fcard[aria-pressed=true]{background:var(--neon-grad);border-color:transparent;box-shadow:var(--glow)}.fchip[aria-pressed=true] small,.fcard[aria-pressed=true] .fc-name{color:#ffffffd9}.fcard[aria-pressed=true] .fc-sum{color:#fff}
 .cat-pill{background:var(--mint)}.cat-pill:hover{background:#e9fcf4;color:var(--brand)}.cat-select,.cat-new{border-color:var(--neon2)}.pchip{color:var(--brand)}.pchip[aria-pressed=true]{background:var(--neon-grad);border-color:transparent;color:#fff}.pchip[aria-pressed=true] small{color:#ffffffd9}
 .progress-track,.rank-bar,.stack{background:#eef2f5}.progress-fill,.rank-bar i{background:var(--neon-grad)}.analysis-row progress{accent-color:var(--neon2)}.check input{accent-color:var(--neon2)}

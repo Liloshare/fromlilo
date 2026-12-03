@@ -38,7 +38,7 @@
   function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => btn('new','＋ '+label,'text',kind);
-    const autoTag = r => r.auto?' <em class="auto-tag" title="지난달 기준으로 자동 추가됨">자동</em>':'';
+    const autoTag = r => r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
     const editRow = (r,label,value) => btn('edit',`<span>${esc(label)}${autoTag(r)}</span><strong>${esc(value)} ›</strong>`,'budget-row',r.id);
     const emoji = typeof categoryEmoji==='function'?categoryEmoji:(window.categoryEmoji||(()=>'🧾'));
     // One-line transaction row shared with Home (app.js txn); fallback keeps the same shape without the inline category pill.
@@ -61,6 +61,16 @@
       // Templates live here (not on Home); Home only offers a compact picker that prefills the inline entry row.
       const group=(target,title)=>`<div class="sub-head"><h3 class="sub">${title}</h3>${btn('template-new','＋ 추가','text',target)}</div>`+list(of('template').filter(r=>r.target===target),r=>editRow(r,`${r.label} · ${r.category}`,money(r.amount)));
       const templates=panel('자주 쓰는 내역(템플릿)',`<p class="muted">홈의 <b>템플릿</b> 버튼으로 불러오면 빠른 입력란에 내역·금액이 채워져요.</p>`+group('expense','지출')+group('income','수입'));
+      // Recurring item lists (the spreadsheet's fixed list): kind='fixedItem' / kind='recurringItem'. app.js posts one row per active item
+      // into every current/future month; editing here changes future months only. Inline inputs + one 저장; 중지/재개 and ✕ act at once.
+      const num=(name,v,label,attrs='')=>`<input name="${name}" type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" value="${esc(v??'')}" aria-label="${label}" placeholder="${label}" ${attrs}>`;
+      const txt=(name,v,label,max)=>`<input name="${name}" type="text" maxlength="${max}" value="${esc(v??'')}" aria-label="${label}" placeholder="${label}" autocomplete="off">`;
+      const state=r=>r.id==null?'':`${btn('item-toggle',r.active===false?'재개':'중지','text',r.id)}${btn('item-delete','✕','icon',r.id)}`;
+      const fixedRow=(r={})=>`<div class="item-row${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}>${txt('label',r.label,'항목',100)}${txt('category',r.category,'분류',80)}${num('amount',r.amount,'금액')}${num('day',r.day,'결제일','min="1" max="31"')}${state(r)}</div>`;
+      const recRow=(r={})=>`<div class="item-row rec${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}><select name="target" aria-label="종류"><option value="saving" ${r.target!=='investment'?'selected':''}>저축</option><option value="investment" ${r.target==='investment'?'selected':''}>투자</option></select>${txt('label',r.label,'항목',100)}${num('contribution',r.contribution,'월 납입액')}${state(r)}</div>`;
+      const fixedItems=of('fixedItem'), recItems=of('recurringItem');
+      const itemsPanel=panel('고정지출 항목',`<p class="muted">대출금·통신비·보험처럼 매달 나가는 항목이에요. 이번 달부터 매달 자동으로 한 줄씩 추가되고, 홈에서 그달 금액만 바꿀 수 있어요. 여기서 바꾼 금액은 다음 달부터 적용돼요.</p><form id="ledger-items"><div class="item-head"><span>항목</span><span>분류</span><span>금액</span><span>결제일</span></div>${fixedItems.length?fixedItems.map(fixedRow).join(''):empty('아직 고정지출 항목이 없어요. 아래 줄에 첫 항목을 적어 주세요.')}${fixedRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+      const recurringPanel=panel('저축·투자 월 납입 항목',`<p class="muted">매달 넣는 적금·투자 금액이에요. 저축 화면의 현재 달 이후에 자동으로 추가돼요(이자·손익은 0으로 시작).</p><form id="ledger-recurring">${recItems.length?recItems.map(recRow).join(''):empty('아직 월 납입 항목이 없어요.')}${recRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
       // Category icons: every category seen in expense/travel/budget/template (expense kind) and income records, with its current emoji editable.
       const ko=(a,b)=>a.localeCompare(b,'ko');
       const expCats=[...new Set([...of('expense'),...of('tripCost'),...of('budget'),...of('template').filter(r=>r.target!=='income')].map(r=>r.category).filter(Boolean))].sort(ko);
@@ -72,7 +82,7 @@
       let sheetsPanel='';try{sheetsPanel=typeof sheets?.panel==='function'?sheets.panel({records,esc,btn,panel,empty}):'';}catch(e){sheetsPanel=panel('구글 시트 연동',empty('구글 시트 연동 화면을 불러오지 못했어요.'));}
       // Account panel: 탈퇴 wipes every record then signs out (app.js 'delete-account', double confirm); legal pages linked at the very bottom.
       const account=panel('계정',`<p class="muted">기록은 Supabase(AWS 서울 리전)에 본인만 접근 가능한 행 단위 보안(RLS)으로 저장돼요. 탈퇴하면 가계부 기록 ${records.length}건이 모두 즉시 삭제되고 로그아웃돼요.</p>${btn('delete-account','탈퇴(계정·데이터 삭제)','danger')}<p class="legal-links"><a href="./privacy.html">개인정보처리방침</a> · <a href="./terms.html">이용약관</a></p>`);
-      return templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
+      return itemsPanel+recurringPanel+templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
     }
     if (page==='travel') {
       const trips=of('trip').sort((a,b)=>String(b.date).localeCompare(String(a.date)) || Number(b.id)-Number(a.id));
@@ -217,7 +227,7 @@
         // Summary header (월말 잔액 first) above the list; no bottom total row.
         return panel(titles[kind],cards(stat('월말 잔액',money(end),'pos')+stat('이월 잔액',money(opening))+stat('이달 납입',money(paid))+stat(kind==='saving'?'이달 이자':'이달 투자 손익',money(gain),gain<0?'neg':''))+(now.length?headSum(`${esc(month)} 내역 · ${now.length}건 · 납입 / ${kind==='saving'?'이자':'손익'}`,money(paid+gain)):'')+list(now,r=>editRow(r,r.label,`${money(r.contribution)} / ${money(r.gain)}`)),add(kind,'내역 추가'));
       });
-      return panel('월별 저축·투자',selectMonth+cards(stat('합산 월말 잔액',money(closing),'wide pos')))+sections.join('');
+      return panel('월별 저축·투자',selectMonth+cards(stat('합산 월말 잔액',money(closing),'wide pos')),btn('page','월 납입 항목 관리','text','settings'))+sections.join('');
     }
     return '';
   }
