@@ -83,3 +83,13 @@ input,select,textarea{border-color:#e1e7ec;background:#f7f9fb;border-radius:12px
 .account{border-top:1px solid var(--line);padding-top:12px}.kicker{color:var(--brand)}.wordmark{color:var(--brand)}
 @media(min-width:1024px){main,.mast-in{max-width:520px}main{padding-top:30px}.auth-layout{grid-template-columns:1fr}.quick{grid-template-columns:1fr 1fr}.quick [name=label]{grid-column:1/-1}.fcards{grid-template-columns:repeat(3,minmax(0,1fr))}.stat-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.panel,.balance,.welcome{border-radius:22px}.segments{margin:18px 0 14px}}
+/* --- v5 white backdrop: page is plain white, neon mint accents stay; dark text + hairline card borders replace the white-on-cyan contrast --- */
+:root{--ink:#1f2a37;--line:#eef1f4;--card-shadow:0 2px 12px rgba(20,40,60,.05);background:#fff}body{background:#fff}
+.mast{border-bottom:1px solid var(--line);background:#fff}.brand{color:var(--ink);text-shadow:none}.mark{box-shadow:0 1px 4px rgba(20,40,60,.12)}
+.goal-note{background:#e9fcf4;color:var(--brand);box-shadow:none;border:1px solid #cdf4e4}.goal-note.placeholder{background:#fff;border:1px dashed #cfd6dd;color:var(--quiet)}#goal-input{border-color:var(--neon2)}
+.headline h1{color:var(--ink);text-shadow:none}.headline .kicker{color:var(--brand)}.month{border:1px solid var(--line);box-shadow:0 1px 6px rgba(20,40,60,.06);color:var(--ink);background:#fff}
+.segments{background:#f1f4f7;backdrop-filter:none;border:1px solid var(--line)}.segments button{color:var(--quiet)}.segments [aria-pressed=true]{background:var(--neon-grad);color:#fff;box-shadow:0 4px 12px rgba(34,211,160,.35)}
+.panel{border:1px solid var(--line);box-shadow:var(--card-shadow)}dialog{border:1px solid var(--line);box-shadow:0 24px 80px rgba(20,40,60,.22)}dialog::backdrop{background:rgba(20,40,60,.45)}
+.tile-icon{box-shadow:none}.badge,.pct.tgt,.pchip,.fcard.more,.cat-pill{border-color:#e3e8ed}
+#dock{border:1px solid var(--line);box-shadow:0 10px 30px rgba(20,40,60,.14)}#notice:not(:empty){box-shadow:0 10px 30px rgba(20,40,60,.22)}
+.auth .note{color:#0d5c47}
