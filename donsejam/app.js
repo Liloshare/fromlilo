@@ -8,6 +8,8 @@ import * as db from './api.js';
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
   const money = n => new Intl.NumberFormat('ko-KR').format(Number(n)||0)+'원';
+  // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
+  const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
   const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'여행',stats:'통계'};
   let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', focusQuick=false, authNote='', recovery=db.isRecoveryUrl();
   const btn = (action,text,cls='',value='') => `<button type="button" class="${cls}" data-ledger="${action}" data-value="${esc(value)}">${text}</button>`;
@@ -161,7 +163,7 @@ import * as db from './api.js';
     const lines=series.map(([,k,c])=>`<polyline class="${c}" points="${per.slice(0,last+1).map((r,i)=>`${x(i)},${yv(r[k])}`).join(' ')}"/>`).join('');
     const dots=series.map(([,k,c])=>`<circle class="${c}" cx="${x(mi)}" cy="${yv(per[mi][k])}" r="3.5"/>`).join('');
     const labels=per.map((_,i)=>`<text x="${x(i)}" y="${H-6}" class="${i===mi?'now':''}">${i+1}</text>`).join('');
-    const svg=`<svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${y}년 월별 수입·변동지출·고정지출·저축·투자 추이"><rect class="now-band" x="${(L+cw*mi).toFixed(1)}" y="${T-6}" width="${cw.toFixed(1)}" height="${H-T-B+10}" rx="6"/><line class="axis" x1="${L}" x2="${W-R}" y1="${H-B+2}" y2="${H-B+2}"/>${lines}${dots}${labels}</svg>`;
+    const svg=`<svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${y}년 월별 수입·변동지출·고정지출·저축·투자 추이"><rect class="now-band" x="${(L+cw*mi).toFixed(1)}" y="${T-6}" width="${cw.toFixed(1)}" height="${H-T-B+10}" rx="6"/>${[0,.25,.5,.75].map(f=>`<line class="gridline" x1="${L}" x2="${W-R}" y1="${(T+(H-T-B)*f).toFixed(1)}" y2="${(T+(H-T-B)*f).toFixed(1)}"/>`).join('')}<line class="axis" x1="${L}" x2="${W-R}" y1="${H-B+2}" y2="${H-B+2}"/>${lines}${dots}${labels}</svg>`;
     const legend=`<div class="legend">${series.map(([l,,c])=>`<span><i class="${c}"></i>${l}</span>`).join('')}</div>`;
     const table=`<details class="more"><summary>월별 숫자 보기</summary><div class="table-wrap"><table class="grid"><thead><tr><th>월</th>${series.map(s=>`<th>${s[0]}</th>`).join('')}</tr></thead><tbody>${per.map((r,i)=>`<tr class="${i===mi?'now':''}"><th>${i+1}월</th>${series.map(s=>`<td>${money(r[s[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
     return split+panel(`${y}년 월별 추이`,any?svg+legend+table:empty('기록이 쌓이면 월별 추이를 볼 수 있어요.'));
@@ -219,7 +221,7 @@ import * as db from './api.js';
     case 'filter-more':{const key=el?.dataset.key||'';moreOpen[key]=!moreOpen[key];return render();}
     case 'goal-edit':return goalEdit();
     case 'cat-edit':if(r&&el)catEdit(r,el);return;
-    case 'menu':return dialog('전체 메뉴',`<div class="menu-grid">${['settings','travel','stats','saving'].map((k,i)=>btn('page',`<small>0${i+1}</small>${names[k]} <span>↗</span>`,'tile',k)).join('')}</div><div class="account"><small>${esc(email)}</small>${btn('logout','로그아웃','text')}</div>`);
+    case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(email)}</small>${btn('logout','로그아웃','text')}</div>`);
     case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'templates':return templates();case 'budgets':return budgetSheet();
     case 'use':{if(!r)return;stash();const q=quickState(r.target);q.category=r.category||'';q.label=r.label||'';q.amount=r.amount??'';sheet.close();if(page!=='home'||tab!==r.target){page='home';tab=r.target;}focusQuick=true;return render(true);}
     case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt));removedBudgets.delete(cat);c.value='';a.value='';c.focus();return;}
