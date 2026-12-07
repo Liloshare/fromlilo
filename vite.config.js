@@ -6,8 +6,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
-        aiProfile: resolve(__dirname, "ai-profile.html"),
-        labelingQa: resolve(__dirname, "labeling-qa.html"),
         shop: resolve(__dirname, "shop.html"),
         tools: resolve(__dirname, "tools/index.html"),
         visionQc: resolve(__dirname, "tools/visionqc/index.html"),

@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Lilo - AI 서비스 결제, 의류/잡화 판매, 온라인 라벨링 검수 툴을 위한 실험형 커머스 허브."
+      content="Lilo - Vision QC 검수 도구, 가계부 앱 돈세잼, 그리고 소규모 Drop 쇼핑몰을 한 도메인에서 운영하는 작은 실험실."
     />
-    <title>Lilo | AI, Shop, Labeling QA</title>
+    <title>Lilo | Vision QC, 돈세잼, Drop Shop</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -19,13 +19,13 @@
   <body>
     <header class="site-header" aria-label="주요 메뉴">
       <a class="brand" href="./index.html#top" aria-label="Lilo 홈">
-        <span class="brand-mark">Li</span> 
+        <span class="brand-mark">Li</span>
         <span>Lilo</span>
       </a>
       <nav>
         <a href="./index.html#products">서비스</a>
         <a href="./index.html#workflow">운영 방식</a>
-        <a href="./index.html#waitlist">문의</a>
+        <a href="./index.html#waitlist">Drop 알림</a>
       </nav>
     </header>
 
@@ -35,153 +35,156 @@
           <p class="eyebrow">Lilo</p>
           <h1>작은 아이디어도<br class="mobile-only" /> 바로 구현하는 <br class="mobile-only" /> Lilo.</h1>
           <p class="lead">
-            AI 서비스, 셀렉트 상품, 라벨링 검수 툴을
-            결제와 이어가는 온라인 스토어입니다.
+            지금 쓸 수 있는 검수 도구와 가계부 앱,
+            그리고 곧 열릴 소규모 Drop 쇼핑몰을 한 곳에서 운영합니다.
           </p>
           <div class="hero-actions">
             <a class="button primary" href="#products">둘러보기</a>
-            <a class="button secondary" href="#waitlist">다음 런칭 알림 받기</a>
+            <a class="button secondary" href="#waitlist">첫 Drop 알림 받기</a>
           </div>
         </div>
         <div class="service-slider" aria-label="Lilo 서비스 카드">
           <div class="slot-head">
-            <span>Featured slots</span>
+            <span>Now on Lilo</span>
             <div class="slot-controls" aria-label="서비스 카드 넘기기">
               <button type="button" data-slot-scroll="-1" aria-label="이전 서비스">‹</button>
               <button type="button" data-slot-scroll="1" aria-label="다음 서비스">›</button>
             </div>
           </div>
           <div class="slot-track">
-            <a class="slot-card ai-card" href="./ai-profile.html">
+            <a class="slot-card qa-card" href="./tools/visionqc/">
               <div class="card-top">
-                <span class="tag">AI Service</span>
-                <span class="price">₩49,000~</span>
+                <span class="tag">Tool</span>
+                <span class="price live">Live</span>
               </div>
-              <div class="slot-visual profile-visual">
-                <div class="face"></div>
-                <span>AI Actor Profile</span>
+              <div class="slot-visual qa-visual">
+                <div><b>128</b><small>Images</small></div>
+                <div><b>96</b><small>Reviewed</small></div>
+                <div><b>94%</b><small>Match</small></div>
               </div>
-              <strong>배우 프로필 제작</strong>
-              <p>사진을 업로드하고 원하는 스타일의 프로필을 주문합니다.</p>
-              <span class="card-link">서비스 보기</span>
+              <strong>Vision QC</strong>
+              <p>이미지와 라벨을 한 화면에서 비교하고, 클래스·박스 오류를 바로 찾습니다.</p>
+              <span class="card-link">툴 열기</span>
+            </a>
+
+            <a class="slot-card ledger-card" href="./donsejam/">
+              <div class="card-top">
+                <span class="tag">App</span>
+                <span class="price live">Live</span>
+              </div>
+              <div class="slot-visual ledger-visual" aria-hidden="true">
+                <div class="ledger-row"><span>식비</span><i></i><b>-12,500</b></div>
+                <div class="ledger-row"><span>교통</span><i></i><b>-1,550</b></div>
+                <div class="ledger-row"><span>월급</span><i></i><b class="plus">+2,800,000</b></div>
+                <div class="ledger-bar"><span style="width: 62%"></span></div>
+              </div>
+              <strong>돈세잼</strong>
+              <p>돈 세다 잠들자. 고정비·반복 지출을 자동으로 채우고 예산을 한 줄로 보는 가계부.</p>
+              <span class="card-link">가계부 열기</span>
             </a>
 
             <a class="slot-card shop-card" href="./shop.html">
               <div class="card-top">
                 <span class="tag">Shop</span>
-                <span class="price">Drop</span>
+                <span class="price soon">Coming soon</span>
               </div>
               <div class="slot-visual shop-visual">
                 <span></span>
                 <span></span>
                 <span></span>
               </div>
-              <strong>의류/잡화 셀렉션</strong>
-              <p>작은 수량의 상품을 가볍게 소개하고 판매합니다.</p>
-              <span class="card-link">상품 보기</span>
-            </a>
-
-            <a class="slot-card qa-card" href="./labeling-qa.html">
-              <div class="card-top">
-                <span class="tag">Tool</span>
-                <span class="price">B2B</span>
-              </div>
-              <div class="slot-visual qa-visual">
-                <div><b>128</b><small>Tasks</small></div>
-                <div><b>96</b><small>Review</small></div>
-                <div><b>94%</b><small>Score</small></div>
-              </div>
-              <strong>라벨링 검수 툴</strong>
-              <p>작업 검수, 승인, 반려 흐름을 웹에서 관리합니다.</p>
-              <span class="card-link">툴 보기</span>
+              <strong>Drop Shop</strong>
+              <p>소량만 만들어 짧게 열고 닫는 Drop 방식 쇼핑몰. 첫 번째 Drop을 준비 중입니다.</p>
+              <span class="card-link">알림 받기</span>
             </a>
           </div>
         </div>
       </section>
 
       <section class="ticker" aria-label="Lilo 활용 분야">
-        <span>AI PROFILE</span>
-        <span>FASHION SHOP</span>
-        <span>LABELING QA</span>
-        <span>PAYMENT</span>
+        <span>VISION QC</span>
+        <span>돈세잼</span>
+        <span>DROP SHOP</span>
         <span>SMALL LAUNCHES</span>
+        <span>ONE DOMAIN</span>
       </section>
 
       <section id="products" class="products section-band">
         <div class="section-heading">
-          <p class="eyebrow">what can live here</p>
-          <h2>한 도메인에 올릴 것들.</h2>
+          <p class="eyebrow">what lives here</p>
+          <h2>지금 Lilo에 있는 것들.</h2>
         </div>
 
         <div class="product-grid">
-          <article class="product-card ai-card">
+          <article class="product-card qa-card">
             <div class="card-top">
-              <span class="tag">AI Service</span>
-              <span class="price">₩49,000~</span>
+              <span class="tag">Tool</span>
+              <span class="price live">Live</span>
             </div>
-            <div class="mock mock-profile">
-              <div class="face"></div>
-              <div>
-                <strong>배우 프로필 제작</strong>
-                <p>사진 업로드부터 결과물 구매까지.</p>
-              </div>
+            <div class="mock qa-board">
+              <div><b>128</b><small>Images</small></div>
+              <div><b>96</b><small>Reviewed</small></div>
+              <div><b>94%</b><small>Match</small></div>
             </div>
-            <a href="./ai-profile.html">서비스 보기</a>
+            <strong>Vision QC</strong>
+            <p>이미지·라벨 파일을 올리면 클래스와 바운딩 박스를 겹쳐 보여주고, 누락·불일치를 표시합니다. 브라우저에서 바로 동작합니다.</p>
+            <a href="./tools/visionqc/">툴 열기</a>
+          </article>
+
+          <article class="product-card ledger-card">
+            <div class="card-top">
+              <span class="tag">App</span>
+              <span class="price live">Live</span>
+            </div>
+            <div class="mock ledger-visual" aria-hidden="true">
+              <div class="ledger-row"><span>식비</span><i></i><b>-12,500</b></div>
+              <div class="ledger-row"><span>교통</span><i></i><b>-1,550</b></div>
+              <div class="ledger-row"><span>월급</span><i></i><b class="plus">+2,800,000</b></div>
+              <div class="ledger-bar"><span style="width: 62%"></span></div>
+            </div>
+            <strong>돈세잼</strong>
+            <p>엑셀 가계부를 그대로 옮긴 모바일 가계부. 고정비·반복 지출 자동 입력, 카테고리별 예산, Google 로그인으로 어디서나 이어서 씁니다.</p>
+            <a href="./donsejam/">가계부 열기</a>
           </article>
 
           <article class="product-card shop-card">
             <div class="card-top">
               <span class="tag">Shop</span>
-              <span class="price">₩28,000~</span>
+              <span class="price soon">Coming soon</span>
             </div>
             <div class="mock product-shot">
               <span></span>
               <span></span>
               <span></span>
             </div>
-            <strong>의류/잡화 셀렉션</strong>
-            <p>작은 수량으로 가볍게 판매.</p>
-            <a href="./shop.html">상품 보기</a>
-          </article>
-
-          <article class="product-card qa-card">
-            <div class="card-top">
-              <span class="tag">Tool</span>
-              <span class="price">B2B</span>
-            </div>
-            <div class="mock qa-board">
-              <div><b>128</b><small>Tasks</small></div>
-              <div><b>96</b><small>Reviewed</small></div>
-              <div><b>94%</b><small>Accuracy</small></div>
-            </div>
-            <strong>온라인 라벨링 검수</strong>
-            <p>승인과 반려를 웹에서 관리.</p>
-            <a href="./labeling-qa.html">툴 보기</a>
+            <strong>Drop Shop</strong>
+            <p>한 번에 소량만, 정해진 기간에만 여는 Drop 방식. 재고를 쌓지 않고 만들고 싶은 것부터 하나씩 선보입니다.</p>
+            <a href="./shop.html">첫 Drop 알림 받기</a>
           </article>
         </div>
       </section>
 
       <section id="workflow" class="workflow">
         <div class="workflow-copy">
-          <p class="eyebrow">launch rhythm</p>
-          <h2>판매와 운영 사이.</h2>
+          <p class="eyebrow">how it runs</p>
+          <h2>만들고, 올리고, 다듬고.</h2>
           <p>
-            상품은 간단하게 보여주고, 필요한 흐름만 남깁니다.
-            결제, 문의, 검수 대시보드로 확장하기 좋은 구조입니다.
+            큰 계획보다 쓸 수 있는 것을 먼저 올립니다.
+            도구든 앱이든 상품이든, 같은 도메인에서 작게 시작하고 반응을 보며 고칩니다.
           </p>
         </div>
         <div class="steps">
-          <div><span>1</span><strong>정리</strong><p>상품과 가격을 정합니다.</p></div>
-          <div><span>2</span><strong>판매</strong><p>결제와 문의를 받습니다.</p></div>
-          <div><span>3</span><strong>운영</strong><p>상태를 확인합니다.</p></div>
+          <div><span>1</span><strong>만들기</strong><p>필요한 기능만 담아 작게 만듭니다.</p></div>
+          <div><span>2</span><strong>올리기</strong><p>fromlilo.com 아래에 바로 공개합니다.</p></div>
+          <div><span>3</span><strong>다듬기</strong><p>써보며 고치고, 다음 것을 준비합니다.</p></div>
         </div>
       </section>
 
       <section id="waitlist" class="waitlist section-band">
         <div>
-          <p class="eyebrow">coming soon</p>
-          <h2>Lilo 오픈 준비 중.</h2>
-          <p>첫 상품과 데모를 준비하고 있습니다.</p>
+          <p class="eyebrow">next drop</p>
+          <h2>첫 Drop 준비 중.</h2>
+          <p>소량 제작 상품을 짧은 기간만 엽니다. 열리는 날 먼저 알려드릴게요.</p>
         </div>
         <form>
           <label for="email">이메일</label>
@@ -195,7 +198,7 @@
 
     <footer>
       <strong>Lilo</strong>
-      <span>AI services, shop drops, and labeling QA experiments.</span>
+      <span>Vision QC · 돈세잼 · Drop Shop</span>
     </footer>
     <script>
       const slotTrack = document.querySelector(".slot-track");

@@ -13,9 +13,11 @@ fromlilo 사이트와 업무 자동화 툴을 함께 관리하는 단일 최신 
 
 ## 주요 경로
 
-- `index.html`, `styles.css`, `script.js`: 메인 랜딩 페이지
+- `index.html`, `styles.css`: 메인 랜딩 페이지 (Vision QC · 돈세잼 · Drop Shop 소개)
+- `shop.html`: Drop Shop 준비 중 안내 페이지
 - `tools/`: Annotation Tools 허브
 - `tools/visionqc/`: Vision QC 툴
+- `donsejam/`, `public/donsejam/`: 돈세잼 가계부 (소스는 `~/Projects/donsejam/static`, `tools/sync_to_fromlilo.sh`로 동기화)
 - `docs/visionqc-annotation-coverage.md`: Vision QC annotation 표시/UNMATCH 재발 방지 기록
 - `ai-services/`: AI 서비스 기획 문서
 - `automation-tools/`: 자동화 툴 기획 문서

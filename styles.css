@@ -261,16 +261,6 @@ h2 {
   background: var(--paper);
 }
 
-.profile-visual {
-  grid-template-columns: 88px 1fr;
-}
-
-.profile-visual span {
-  font-family: "Archivo Black", "Noto Sans KR", system-ui, sans-serif;
-  font-size: 28px;
-  line-height: 1;
-}
-
 .shop-visual {
   grid-template-columns: repeat(3, 1fr);
 }
@@ -379,7 +369,7 @@ h2 {
   background: white;
 }
 
-.ai-card {
+.ledger-card {
   background: #e4ddcf;
 }
 
@@ -407,30 +397,75 @@ h2 {
   background: white;
 }
 
+.price.live {
+  background: var(--sage);
+}
+
+.price.live::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #5f7259;
+  vertical-align: 1px;
+}
+
+.price.soon {
+  background: var(--mustard);
+}
+
+.ledger-visual {
+  display: grid;
+  gap: 10px;
+  align-content: center;
+  padding: 16px;
+  font-weight: 700;
+}
+
+.ledger-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.ledger-row i {
+  flex: 1;
+  border-bottom: 3px dotted var(--ink);
+}
+
+.ledger-row b {
+  font-family: "Archivo Black", "Noto Sans KR", system-ui, sans-serif;
+  color: var(--clay);
+}
+
+.ledger-row b.plus {
+  color: #5f7259;
+}
+
+.ledger-bar {
+  height: 16px;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: white;
+}
+
+.ledger-bar span {
+  display: block;
+  height: 100%;
+  border-right: 3px solid var(--ink);
+  background: var(--mustard);
+}
+
 .mock {
   border: 3px solid var(--ink);
   border-radius: 8px;
   background: white;
-}
-
-.mock-profile {
-  display: grid;
-  grid-template-columns: 88px 1fr;
-  gap: 16px;
-  align-items: center;
-  padding: 16px;
-}
-
-.face {
-  width: 82px;
-  height: 82px;
-  border: 3px solid var(--ink);
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 35% 42%, var(--ink) 0 4px, transparent 5px),
-    radial-gradient(circle at 65% 42%, var(--ink) 0 4px, transparent 5px),
-    radial-gradient(circle at 50% 65%, #c7836d 0 12px, transparent 13px),
-    #d7b08f;
 }
 
 .product-shot {
@@ -714,19 +749,6 @@ footer {
   .slot-controls button {
     width: 34px;
     height: 34px;
-  }
-
-  .profile-visual {
-    grid-template-columns: 72px 1fr;
-  }
-
-  .profile-visual .face {
-    width: 70px;
-    height: 70px;
-  }
-
-  .profile-visual span {
-    font-size: 22px;
   }
 
   .product-card {
