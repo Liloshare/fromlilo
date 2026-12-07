@@ -4,9 +4,17 @@
 // mocked client; api.js wires in the real client.
 
 export const TABLE = 'records';
-export const COLUMNS = 'id,kind,payload';
+export const COLUMNS = 'id,owner,kind,payload';
 /** Page size for listRecords(); must not exceed the project's PostgREST max-rows (Supabase default 1000). */
 export const PAGE = 1000;
+/** Kinds another user may see through a shared trip (supabase/sharing.sql). Anything else from a foreign owner is dropped client-side too. */
+export const SHARED_KINDS = ['trip', 'tripCost'];
+export const MEMBER_TABLE = 'trip_members', INVITE_TABLE = 'trip_invites';
+export const INVITE_INVALID = '초대 링크가 유효하지 않거나 만료됐어요.';
+/** Build the join link the owner shares (fromlilo.com/donsejam/?join=<token>). */
+export const inviteUrl = (token, base = 'https://fromlilo.com/donsejam/') => `${base}?join=${encodeURIComponent(token)}`;
+/** Shared-trip guard for a flattened list: rows owned by someone else survive only as trip/tripCost. */
+export const scopeShared = list => list.filter(r => !r.shared || SHARED_KINDS.includes(r.kind));
 
 /**
  * Replay local writes that happened AFTER a list fetch started onto that (possibly stale) list, so a
@@ -32,17 +40,23 @@ const GENERIC = '요청을 처리하지 못했어요. 잠시 후 다시 시도�
 const OFFLINE = '연결하지 못했어요. 네트워크를 확인해 주세요.';
 export const GOOGLE_UNAVAILABLE = '구글 로그인이 아직 준비되지 않았어요';
 
-/** DB row → app record. Flat fields come from payload; kind/id win over payload copies. */
-export function flatten(row) {
+/**
+ * DB row → app record. Flat fields come from payload; kind/id win over payload copies.
+ * With `me` (the signed-in user's id) a row owned by someone else is marked {shared:true, ownerId} so the UI can tell
+ * a shared trip from my own; my own rows carry neither key (snapshot signatures stay stable).
+ */
+export function flatten(row, me = '') {
   const payload = row && typeof row.payload === 'object' && row.payload !== null && !Array.isArray(row.payload) ? row.payload : {};
   const out = { ...payload, kind: row.kind, id: row.id };
+  delete out.shared; delete out.ownerId;
+  if (me && row.owner && String(row.owner) !== String(me)) { out.shared = true; out.ownerId = String(row.owner); }
   return out;
 }
 
-/** App record → DB columns. id/kind are columns, everything else goes to payload. */
+/** App record → DB columns. id/kind are columns, everything else goes to payload (client-only shared/ownerId marks are dropped). */
 export function unflatten(record) {
   if (!record || typeof record !== 'object') throw fail('입력 내용을 확인해 주세요.', 400);
-  const { id, kind, ...payload } = record;
+  const { id, kind, shared, ownerId, ...payload } = record;
   if (typeof kind !== 'string' || !kind.trim() || kind.length > 128) throw fail('입력 내용을 확인해 주세요.', 400);
   return { kind, payload };
 }
@@ -164,8 +178,13 @@ export function createApi(client, options = {}) {
   async function me() {
     const s = await session();
     if (!s?.user?.email) throw fail('다시 로그인해 주세요.', 401);
-    return { email: s.user.email };
+    uid = String(s.user.id || '');
+    return { email: s.user.email, id: uid };
   }
+  // Signed-in user id (auth.users.id), remembered from the last session read; refreshed on every me()/listRecords().
+  let uid = '';
+  async function userId() { if (!uid) { const s = await session().catch(() => null); uid = String(s?.user?.id || ''); } return uid; }
+  const currentUserId = () => uid;
 
   async function login(email, password) {
     const { data, error } = await client.auth.signInWithPassword({ email, password });
@@ -197,9 +216,10 @@ export function createApi(client, options = {}) {
     return { url: data?.url || '' };
   }
 
-  /** Delete every row the signed-in user owns (RLS scopes the statement to owner = auth.uid()). Used by 탈퇴. */
+  /** Delete every row the signed-in user owns. Used by 탈퇴. Explicit owner filter: shared-trip RLS would otherwise let this reach other members' cost rows. */
   async function deleteAllRecords() {
-    const { data, error } = await client.from(TABLE).delete().gte('id', 0).select('id');
+    const who = await userId();
+    const { data, error } = await client.from(TABLE).delete().gte('id', 0).eq('owner', who).select('id');
     if (error) throw translate(error);
     return { deleted: Array.isArray(data) ? data.length : 0 };
   }
@@ -228,22 +248,22 @@ export function createApi(client, options = {}) {
    * short page comes back.
    */
   async function listRecords() {
-    const out = [];
+    const out = [], who = await userId();
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await client.from(TABLE).select(COLUMNS).order('id', { ascending: true }).range(from, from + PAGE - 1);
       if (error) throw translate(error);
       if (!Array.isArray(data)) throw fail('내역 목록을 읽을 수 없어요.', 500);
-      for (const row of data) out.push(flatten(row));
+      for (const row of data) out.push(flatten(row, who));
       if (data.length < PAGE) break;
     }
-    return out;
+    return scopeShared(out);
   }
 
   async function createRecord(record) {
     const row = unflatten(record);
     const { data, error } = await client.from(TABLE).insert(row).select(COLUMNS).single();
     if (error) throw translate(error);
-    return flatten(data);
+    return flatten(data, uid);
   }
 
   async function updateRecord(id, record) {
@@ -251,7 +271,7 @@ export function createApi(client, options = {}) {
     const { data, error } = await client.from(TABLE).update(row).eq('id', id).select(COLUMNS).maybeSingle();
     if (error) throw translate(error);
     if (!data) throw fail('요청한 항목을 찾을 수 없어요.', 404);
-    return flatten(data);
+    return flatten(data, uid);
   }
 
   async function deleteRecord(id) {
@@ -260,6 +280,46 @@ export function createApi(client, options = {}) {
     if (Array.isArray(data) && data.length === 0) throw fail('요청한 항목을 찾을 수 없어요.', 404);
     return { ok: true };
   }
+
+  // --- Shared trips (supabase/sharing.sql). Owner-only operations are enforced by RLS on trip_invites / trip_members;
+  // the frontend only hides buttons. Tokens are opaque; the link is inviteUrl(token).
+  /** Owner: reuse the trip's active invite token or create one. */
+  async function createInvite(tripId) {
+    const id = Number(tripId);
+    const cur = await client.from(INVITE_TABLE).select('token').eq('trip_id', id).eq('revoked', false).order('created_at', { ascending: false }).range(0, 0);
+    if (cur.error) throw translate(cur.error);
+    if (Array.isArray(cur.data) && cur.data[0]?.token) return { token: cur.data[0].token };
+    const ins = await client.from(INVITE_TABLE).insert({ trip_id: id }).select('token').single();
+    if (ins.error) throw translate(ins.error);
+    if (!ins.data?.token) throw fail('초대 링크를 만들지 못했어요.', 500);
+    return { token: ins.data.token };
+  }
+  /** Owner: revoke every active token of the trip (링크 리셋 = revokeInvite + createInvite). */
+  async function revokeInvite(tripId) {
+    const { error } = await client.from(INVITE_TABLE).update({ revoked: true }).eq('trip_id', Number(tripId)).eq('revoked', false);
+    if (error) throw translate(error);
+    return { ok: true };
+  }
+  /** Invitee: join the trip behind a token → { tripId }. Unknown/revoked token → INVITE_INVALID (404). */
+  async function acceptInvite(token) {
+    const { data, error } = await client.rpc('accept_invite', { p_token: String(token || '') });
+    if (error) { if (error.code === 'P0002' || Number(error.status) === 404) throw fail(INVITE_INVALID, 404, error); throw translate(error); }
+    if (data == null) throw fail(INVITE_INVALID, 404);
+    return { tripId: String(data) };
+  }
+  /** Owner + members of a trip: [{member, displayName, isOwner}], owner first. */
+  async function tripMembers(tripId) {
+    const { data, error } = await client.rpc('trip_members_of', { p_trip: Number(tripId) });
+    if (error) throw translate(error);
+    return (Array.isArray(data) ? data : []).map(m => ({ member: String(m.member), displayName: String(m.display_name || ''), isOwner: !!m.is_owner }));
+  }
+  /** Owner removes a member (RLS also lets a member remove themself = leaveTrip). */
+  async function removeMember(tripId, memberId) {
+    const { error } = await client.from(MEMBER_TABLE).delete().eq('trip_id', Number(tripId)).eq('member', String(memberId));
+    if (error) throw translate(error);
+    return { ok: true };
+  }
+  async function leaveTrip(tripId) { return removeMember(tripId, await userId()); }
 
   /**
    * Compatibility shim with the old fetch('/api/…') helper:
@@ -282,5 +342,6 @@ export function createApi(client, options = {}) {
     throw fail('요청한 항목을 찾을 수 없어요.', 404);
   }
 
-  return { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session };
+  return { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session,
+    currentUserId, createInvite, revokeInvite, acceptInvite, tripMembers, removeMember, leaveTrip };
 }
