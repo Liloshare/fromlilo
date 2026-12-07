@@ -101,38 +101,64 @@
           <h2>지금 바로 쓸 수 있는 것.</h2>
         </div>
 
-        <div class="feature-grid">
-          <article class="feature-card ledger-card">
+        <div class="showcase ledger-card" data-showcase data-interval="4500">
+          <div class="showcase-copy">
             <div class="card-top">
               <span class="tag">App · 돈세잼</span>
               <span class="price live">Live</span>
             </div>
-            <h3>돈 세다 잠들자. 목표·예산·공유를 한 앱에서.</h3>
-            <p>모으는 돈은 목표까지 얼마 남았는지, 쓰는 돈은 예산에서 얼마 남았는지, 여행처럼 같이 쓰는 돈은 같이 적습니다.</p>
-            <ul class="feature-list two-col">
-              <li><strong>자산 · 목표 달성</strong><span>목표 금액을 정하면 달성률이 바로 보여요</span></li>
-              <li><strong>지출 · 예산 관리</strong><span>카테고리별 예산, 넘기면 빨간 표시</span></li>
-              <li><strong>공유 · 여행 가계부</strong><span>여행 같은 테마 지출은 함께 적고 함께 정산</span></li>
-              <li><strong>내 데이터는 나만</strong><span>계정에만 묶인 기록, 엑셀로 내보내기·불러오기</span></li>
-            </ul>
-            <a class="button primary" href="/apps/donsejam/">돈세잼 알아보기</a>
-          </article>
+            <h3>돈 세다 잠들자.<br />목표·예산·공유를 한 앱에서.</h3>
+            <ol class="showcase-tabs" role="tablist">
+              <li class="is-active" data-slide="0"><strong>자산 · 목표 달성</strong><span>연말 목표를 정하면 달성률과 남은 금액이 바로. 현금·저축·연금·투자 구성도 한눈에.</span></li>
+              <li data-slide="1"><strong>지출 · 예산 관리</strong><span>카테고리별 예산을 정하고 이번 달 얼마 남았는지 확인. 넘기면 빨간 표시.</span></li>
+              <li data-slide="2"><strong>공유 · 여행 가계부</strong><span>여행처럼 테마가 있는 지출은 따로. 누가 냈는지 함께 적고 함께 정산.</span></li>
+              <li data-slide="3"><strong>고정비는 자동으로</strong><span>월세·통신비 같은 고정비는 한 번 등록하면 매달 알아서 채워집니다.</span></li>
+              <li data-slide="4"><strong>내 데이터는 나만</strong><span>Google 로그인 한 번. 기록은 내 계정에만 묶이고, 탈퇴하면 전부 삭제.</span></li>
+              <li data-slide="5"><strong>엑셀·시트와 같이</strong><span>구글 시트에 자동 동기화. 쓰던 엑셀 가계부를 불러오고, 언제든 내보내기.</span></li>
+            </ol>
+            <div class="showcase-foot">
+              <div class="showcase-nav" aria-label="기능 넘기기">
+                <button type="button" data-dir="-1" aria-label="이전 기능">‹</button>
+                <button type="button" data-dir="1" aria-label="다음 기능">›</button>
+              </div>
+              <a class="button primary" href="/apps/donsejam/">돈세잼 알아보기</a>
+            </div>
+          </div>
+          <div class="showcase-media phone">
+            <img class="is-active" src="/showcase/dj-goal.webp" alt="돈세잼 통계 화면 — 연말 목표 달성률 70.5%와 자산 구성" width="480" height="854" />
+            <img src="/showcase/dj-budget.webp" alt="돈세잼 예산 설정 화면 — 카테고리별 예산과 남은 금액" width="480" height="854" loading="lazy" />
+            <img src="/showcase/dj-travel.webp" alt="돈세잼 여행 가계부 — 여행별 지출과 결제한 사람" width="480" height="854" loading="lazy" />
+            <img src="/showcase/dj-fixed.webp" alt="돈세잼 홈 — 자동으로 채워진 고정 지출" width="480" height="854" loading="lazy" />
+            <img src="/showcase/dj-login.webp" alt="돈세잼 로그인 화면 — Google로 계속하기" width="480" height="854" loading="lazy" />
+            <img src="/showcase/dj-sheets.webp" alt="돈세잼 설정 — 구글 시트 연동과 자동 동기화" width="480" height="854" loading="lazy" />
+          </div>
+        </div>
 
-          <article class="feature-card qa-card">
+        <div class="showcase qa-card reverse" data-showcase data-interval="5000">
+          <div class="showcase-media desktop">
+            <img class="is-active" src="/showcase/vqc-grid.webp" alt="Vision QC — 이미지 10장과 라벨 9개를 불러와 매칭 결과를 집계한 화면" width="1100" height="688" />
+            <img src="/showcase/vqc-review.webp" alt="Vision QC 리뷰 화면 — 이미지 위에 바운딩 박스와 클래스가 표시되고 이슈 패널이 열려 있음" width="1100" height="688" loading="lazy" />
+            <img src="/showcase/vqc-issue.webp" alt="Vision QC — 박스를 더블클릭해 이슈 유형을 고르는 팝업" width="1100" height="688" loading="lazy" />
+          </div>
+          <div class="showcase-copy">
             <div class="card-top">
               <span class="tag">Tool · Vision QC</span>
               <span class="price live">Live</span>
             </div>
-            <h3>라벨 검수, 브라우저에서 바로.</h3>
-            <p>이미지와 라벨 파일을 올리면 바운딩 박스와 클래스를 겹쳐 보여줍니다. 설치 없이, 로컬 파일 그대로 검수합니다.</p>
-            <ul class="feature-list two-col">
-              <li><strong>Overlay</strong><span>이미지 위에 박스·클래스 표시</span></li>
-              <li><strong>Unmatch</strong><span>누락·불일치 항목 자동 표시</span></li>
-              <li><strong>Local / Cloud</strong><span>로컬 폴더 또는 클라우드 프로젝트</span></li>
-              <li><strong>No install</strong><span>로그인 없이 브라우저에서 바로</span></li>
-            </ul>
-            <a class="button primary" href="/tools/">Vision QC 알아보기</a>
-          </article>
+            <h3>라벨 검수,<br />브라우저에서 바로.</h3>
+            <ol class="showcase-tabs" role="tablist">
+              <li class="is-active" data-slide="0"><strong>불러오면 바로 매칭</strong><span>이미지 폴더와 라벨 폴더(YOLO·COCO·LabelMe)를 올리면 매칭·누락·중복을 자동 집계.</span></li>
+              <li data-slide="1"><strong>겹쳐 보며 검수</strong><span>이미지 위에 박스와 클래스 표시. 키보드로 넘기며 클래스 불일치·크기·누락을 기록.</span></li>
+              <li data-slide="2"><strong>이슈 태깅 → 리포트</strong><span>박스를 더블클릭해 이슈 태그. 결과는 XLSX·JSON·PNG로 내보내 바로 전달.</span></li>
+            </ol>
+            <div class="showcase-foot">
+              <div class="showcase-nav" aria-label="기능 넘기기">
+                <button type="button" data-dir="-1" aria-label="이전 기능">‹</button>
+                <button type="button" data-dir="1" aria-label="다음 기능">›</button>
+              </div>
+              <a class="button primary" href="/tools/">Vision QC 알아보기</a>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -209,5 +235,24 @@
       <img class="footer-logo" src="/lilo-wordmark.png" alt="Lilo" width="96" height="41" />
       <span>돈세잼 · Vision QC · Drop Shop · 프로필 제작</span>
     </footer>
+    <script>
+      document.querySelectorAll("[data-showcase]").forEach((box) => {
+        const imgs = [...box.querySelectorAll(".showcase-media img")];
+        const tabs = [...box.querySelectorAll(".showcase-tabs li")];
+        let i = 0, timer;
+        const show = (n) => {
+          i = (n + imgs.length) % imgs.length;
+          imgs.forEach((el, k) => el.classList.toggle("is-active", k === i));
+          tabs.forEach((el, k) => el.classList.toggle("is-active", k === i));
+        };
+        const start = () => { stop(); timer = setInterval(() => show(i + 1), Number(box.dataset.interval) || 4500); };
+        const stop = () => clearInterval(timer);
+        tabs.forEach((el) => el.addEventListener("click", () => { show(Number(el.dataset.slide)); start(); }));
+        box.querySelectorAll("[data-dir]").forEach((b) => b.addEventListener("click", () => { show(i + Number(b.dataset.dir)); start(); }));
+        box.addEventListener("mouseenter", stop);
+        box.addEventListener("mouseleave", start);
+        start();
+      });
+    </script>
   </body>
 </html>
