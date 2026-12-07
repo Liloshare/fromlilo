@@ -199,7 +199,8 @@ async function getToken(interactive) {
   if (!interactive) return null;
   return requestToken({ silent: false, hint });
 }
-const link = () => state.ctx?.records().find(r => r.kind === 'sheetLink') || null;
+// Newest link wins (legacy accounts may hold several sheetLink rows from the pre-paging bug).
+const link = () => { const all = state.ctx?.records().filter(r => r.kind === 'sheetLink') || []; return all.length ? all.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a)) : null; };
 function fmtTime(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
 // Settings panel markup (pure: uses the records only, so it renders even when GIS is unreachable).
 export function panel({ records, btn, panel: wrap, esc: e = esc }) {
