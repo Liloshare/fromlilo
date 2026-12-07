@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Lilo - Vision QC 검수 도구, 가계부 앱 돈세잼, 그리고 소규모 Drop 쇼핑몰을 한 도메인에서 운영하는 작은 실험실."
+      content="Lilo - Vision QC 검수 도구와 가계부 앱 돈세잼을 운영하고, Drop Shop과 프로필 제작 서비스를 준비하는 작은 실험실."
     />
-    <title>Lilo | Vision QC, 돈세잼, Drop Shop</title>
+    <title>Lilo | Vision QC · 돈세잼</title>
+    <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -19,13 +21,13 @@
   <body>
     <header class="site-header" aria-label="주요 메뉴">
       <a class="brand" href="./index.html#top" aria-label="Lilo 홈">
-        <span class="brand-mark">Li</span>
+        <img class="brand-mark" src="/favicon.png" alt="" width="38" height="38" />
         <span>Lilo</span>
       </a>
       <nav>
-        <a href="./index.html#products">서비스</a>
-        <a href="./index.html#workflow">운영 방식</a>
-        <a href="./index.html#waitlist">Drop 알림</a>
+        <a href="./index.html#main">주요 서비스</a>
+        <a href="./index.html#next">준비 중</a>
+        <a href="./index.html#waitlist">알림 받기</a>
       </nav>
     </header>
 
@@ -35,24 +37,22 @@
           <p class="eyebrow">Lilo</p>
           <h1>작은 아이디어도<br class="mobile-only" /> 바로 구현하는 <br class="mobile-only" /> Lilo.</h1>
           <p class="lead">
-            지금 쓸 수 있는 검수 도구와 가계부 앱,
-            그리고 곧 열릴 소규모 Drop 쇼핑몰을 한 곳에서 운영합니다.
+            지금 바로 쓸 수 있는 두 가지 — 이미지 라벨 검수 도구 <strong>Vision QC</strong>와
+            가계부 앱 <strong>돈세잼</strong>. 그리고 다음 것들을 천천히 준비합니다.
           </p>
           <div class="hero-actions">
-            <a class="button primary" href="#products">둘러보기</a>
-            <a class="button secondary" href="#waitlist">첫 Drop 알림 받기</a>
+            <a class="button primary" href="./tools/">Vision QC 열기</a>
+            <a class="button secondary" href="./donsejam/">돈세잼 열기</a>
           </div>
         </div>
-        <div class="service-slider" aria-label="Lilo 서비스 카드">
+
+        <div class="main-panel" aria-label="주요 서비스">
           <div class="slot-head">
-            <span>Now on Lilo</span>
-            <div class="slot-controls" aria-label="서비스 카드 넘기기">
-              <button type="button" data-slot-scroll="-1" aria-label="이전 서비스">‹</button>
-              <button type="button" data-slot-scroll="1" aria-label="다음 서비스">›</button>
-            </div>
+            <span>Live now</span>
+            <span class="slot-count">2 services</span>
           </div>
-          <div class="slot-track">
-            <a class="slot-card qa-card" href="./tools/visionqc/">
+          <div class="main-grid">
+            <a class="slot-card qa-card" href="./tools/">
               <div class="card-top">
                 <span class="tag">Tool</span>
                 <span class="price live">Live</span>
@@ -63,7 +63,7 @@
                 <div><b>94%</b><small>Match</small></div>
               </div>
               <strong>Vision QC</strong>
-              <p>이미지와 라벨을 한 화면에서 비교하고, 클래스·박스 오류를 바로 찾습니다.</p>
+              <p>이미지와 라벨을 겹쳐 보고 클래스·박스 오류를 바로 찾는 검수 도구.</p>
               <span class="card-link">툴 열기</span>
             </a>
 
@@ -79,23 +79,8 @@
                 <div class="ledger-bar"><span style="width: 62%"></span></div>
               </div>
               <strong>돈세잼</strong>
-              <p>돈 세다 잠들자. 고정비·반복 지출을 자동으로 채우고 예산을 한 줄로 보는 가계부.</p>
+              <p>돈 세다 잠들자. 고정비는 자동으로, 예산은 한 줄로 보는 가계부.</p>
               <span class="card-link">가계부 열기</span>
-            </a>
-
-            <a class="slot-card shop-card" href="./shop.html">
-              <div class="card-top">
-                <span class="tag">Shop</span>
-                <span class="price soon">Coming soon</span>
-              </div>
-              <div class="slot-visual shop-visual">
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-              <strong>Drop Shop</strong>
-              <p>소량만 만들어 짧게 열고 닫는 Drop 방식 쇼핑몰. 첫 번째 Drop을 준비 중입니다.</p>
-              <span class="card-link">알림 받기</span>
             </a>
           </div>
         </div>
@@ -105,48 +90,56 @@
         <span>VISION QC</span>
         <span>돈세잼</span>
         <span>DROP SHOP</span>
+        <span>프로필 제작</span>
         <span>SMALL LAUNCHES</span>
-        <span>ONE DOMAIN</span>
       </section>
 
-      <section id="products" class="products section-band">
+      <section id="main" class="products section-band">
         <div class="section-heading">
-          <p class="eyebrow">what lives here</p>
-          <h2>지금 Lilo에 있는 것들.</h2>
+          <p class="eyebrow">main services</p>
+          <h2>지금 바로 쓸 수 있는 것.</h2>
         </div>
 
-        <div class="product-grid">
-          <article class="product-card qa-card">
+        <div class="feature-grid">
+          <article class="feature-card qa-card">
             <div class="card-top">
-              <span class="tag">Tool</span>
+              <span class="tag">Tool · Vision QC</span>
               <span class="price live">Live</span>
             </div>
-            <div class="mock qa-board">
-              <div><b>128</b><small>Images</small></div>
-              <div><b>96</b><small>Reviewed</small></div>
-              <div><b>94%</b><small>Match</small></div>
-            </div>
-            <strong>Vision QC</strong>
-            <p>이미지·라벨 파일을 올리면 클래스와 바운딩 박스를 겹쳐 보여주고, 누락·불일치를 표시합니다. 브라우저에서 바로 동작합니다.</p>
-            <a href="./tools/visionqc/">툴 열기</a>
+            <h3>라벨 검수, 브라우저에서 바로.</h3>
+            <p>이미지와 라벨 파일을 올리면 바운딩 박스와 클래스를 겹쳐 보여줍니다. 설치 없이, 로컬 파일 그대로 검수합니다.</p>
+            <ul class="feature-list">
+              <li><strong>Overlay</strong><span>이미지 위에 박스·클래스 표시</span></li>
+              <li><strong>Unmatch</strong><span>누락·불일치 항목 자동 표시</span></li>
+              <li><strong>Local / Cloud</strong><span>로컬 폴더 또는 클라우드 프로젝트 불러오기</span></li>
+            </ul>
+            <a class="button primary" href="./tools/">Vision QC 열기</a>
           </article>
 
-          <article class="product-card ledger-card">
+          <article class="feature-card ledger-card">
             <div class="card-top">
-              <span class="tag">App</span>
+              <span class="tag">App · 돈세잼</span>
               <span class="price live">Live</span>
             </div>
-            <div class="mock ledger-visual" aria-hidden="true">
-              <div class="ledger-row"><span>식비</span><i></i><b>-12,500</b></div>
-              <div class="ledger-row"><span>교통</span><i></i><b>-1,550</b></div>
-              <div class="ledger-row"><span>월급</span><i></i><b class="plus">+2,800,000</b></div>
-              <div class="ledger-bar"><span style="width: 62%"></span></div>
-            </div>
-            <strong>돈세잼</strong>
-            <p>엑셀 가계부를 그대로 옮긴 모바일 가계부. 고정비·반복 지출 자동 입력, 카테고리별 예산, Google 로그인으로 어디서나 이어서 씁니다.</p>
-            <a href="./donsejam/">가계부 열기</a>
+            <h3>엑셀 가계부를 폰 안으로.</h3>
+            <p>매달 반복되는 고정비와 반복 지출은 자동으로 채우고, 카테고리별 예산은 한 줄 칩으로 확인합니다. Google 로그인으로 어디서나 이어서 씁니다.</p>
+            <ul class="feature-list">
+              <li><strong>Auto fill</strong><span>고정비·반복 지출 자동 입력</span></li>
+              <li><strong>Budget</strong><span>카테고리별 예산, 초과 시 빨간 표시</span></li>
+              <li><strong>Sync</strong><span>Google 로그인, 기기 간 동기화</span></li>
+            </ul>
+            <a class="button primary" href="./donsejam/">돈세잼 열기</a>
           </article>
+        </div>
+      </section>
 
+      <section id="next" class="next section-band">
+        <div class="section-heading">
+          <p class="eyebrow">next up</p>
+          <h2>준비 중인 것.</h2>
+        </div>
+
+        <div class="next-grid">
           <article class="product-card shop-card">
             <div class="card-top">
               <span class="tag">Shop</span>
@@ -158,8 +151,24 @@
               <span></span>
             </div>
             <strong>Drop Shop</strong>
-            <p>한 번에 소량만, 정해진 기간에만 여는 Drop 방식. 재고를 쌓지 않고 만들고 싶은 것부터 하나씩 선보입니다.</p>
+            <p>한 번에 소량만, 정해진 기간에만 여는 Drop 방식 쇼핑몰. 첫 번째 Drop을 준비 중입니다.</p>
             <a href="./shop.html">첫 Drop 알림 받기</a>
+          </article>
+
+          <article class="product-card profile-card">
+            <div class="card-top">
+              <span class="tag">AI Service</span>
+              <span class="price soon">Coming soon</span>
+            </div>
+            <div class="mock profile-shot" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+              <span></span>
+            </div>
+            <strong>프로필 제작하기</strong>
+            <p>사진을 올리고 원하는 분위기를 고르면 프로필용 이미지를 제작해 드립니다.</p>
+            <a href="./ai-profile.html">서비스 보기</a>
           </article>
         </div>
       </section>
@@ -182,9 +191,9 @@
 
       <section id="waitlist" class="waitlist section-band">
         <div>
-          <p class="eyebrow">next drop</p>
-          <h2>첫 Drop 준비 중.</h2>
-          <p>소량 제작 상품을 짧은 기간만 엽니다. 열리는 날 먼저 알려드릴게요.</p>
+          <p class="eyebrow">stay in the loop</p>
+          <h2>다음 소식 먼저 받기.</h2>
+          <p>첫 Drop, 프로필 제작 오픈처럼 새 서비스가 열릴 때 먼저 알려드릴게요.</p>
         </div>
         <form>
           <label for="email">이메일</label>
@@ -197,20 +206,8 @@
     </main>
 
     <footer>
-      <strong>Lilo</strong>
-      <span>Vision QC · 돈세잼 · Drop Shop</span>
+      <img class="footer-logo" src="/lilo-wordmark.png" alt="Lilo" width="140" height="60" />
+      <span>Vision QC · 돈세잼 · Drop Shop · 프로필 제작</span>
     </footer>
-    <script>
-      const slotTrack = document.querySelector(".slot-track");
-      document.querySelectorAll("[data-slot-scroll]").forEach((button) => {
-        button.addEventListener("click", () => {
-          const direction = Number(button.dataset.slotScroll);
-          slotTrack.scrollBy({
-            left: direction * slotTrack.clientWidth * 0.82,
-            behavior: "smooth",
-          });
-        });
-      });
-    </script>
   </body>
 </html>

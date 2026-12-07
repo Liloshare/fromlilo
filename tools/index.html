@@ -1,77 +1,102 @@
 <!doctype html>
 <html lang="ko">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>tools.fromlilo.com</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Vision QC - 이미지와 라벨 파일을 겹쳐 보고 클래스·박스 오류를 바로 찾는 브라우저 검수 도구."
+    />
+    <title>Lilo | Vision QC</title>
+    <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Noto+Sans+KR:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../styles.css" />
   </head>
   <body>
-    <main class="shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">fromlilo tools</p>
-          <h1>Annotation Tools</h1>
-          <p class="eyebrow">QC / Review / File Check / Delivery Prep</p>
+    <header class="site-header" aria-label="주요 메뉴">
+      <a class="brand" href="/" aria-label="Lilo 홈">
+        <img class="brand-mark" src="/favicon.png" alt="" width="38" height="38" />
+        <span>Lilo</span>
+      </a>
+      <nav>
+        <a href="/#main">주요 서비스</a>
+        <a href="/donsejam/">돈세잼</a>
+        <a href="./visionqc/">검수 시작</a>
+      </nav>
+    </header>
+
+    <main class="service-page">
+      <section class="service-detail qa-card tool-landing">
+        <div class="tool-head">
+          <div>
+            <p class="eyebrow">Tool · Live</p>
+            <h1>Vision QC</h1>
+            <p class="lead">이미지와 라벨 파일을 겹쳐 보고, 클래스·바운딩 박스 오류를 한 화면에서 찾는 검수 도구입니다. 설치 없이 브라우저에서 바로 씁니다.</p>
+          </div>
+          <a class="button primary tool-start" href="./visionqc/">검수 시작 →</a>
         </div>
-        <div class="status ready" id="authStatus">바로 사용 가능</div>
-      </header>
 
-      <section class="tool-grid" aria-label="업무 자동화 툴 목록">
-        <button class="tool-card" id="qcToolButton" type="button">
-          <span class="tool-icon">✓</span>
-          <span>
-            <strong>Vision QC</strong>
-            <small>이미지와 라벨 데이터를 빠르게 확인합니다.</small>
-          </span>
-        </button>
+        <div class="guide">
+          <div class="guide-demo" aria-label="Vision QC 동작 미리보기">
+            <div class="demo-frame">
+              <div class="demo-bar"><i></i><i></i><i></i><span>visionqc · frame_0128.jpg</span></div>
+              <div class="demo-canvas">
+                <div class="scan-line"></div>
+                <div class="bbox one"><em>car · 0.97</em></div>
+                <div class="bbox two"><em>sign</em></div>
+                <div class="bbox three warn"><em>UNMATCH</em></div>
+              </div>
+              <div class="demo-status"><b>128</b> images · <b>96</b> reviewed · <b class="warn">3</b> unmatch</div>
+            </div>
+          </div>
 
-        <button class="tool-card muted" type="button" disabled>
-          <span class="tool-icon">+</span>
-          <span>
-            <strong>다음 자동화 툴</strong>
-            <small>준비 중</small>
-          </span>
-        </button>
-      </section>
-
-      <section class="workspace" id="workspace">
-        <div>
-          <p class="eyebrow">Vision QC</p>
-          <h2>Vision QC</h2>
-          <p id="workspaceText">툴을 선택하고 소개 화면을 확인한 뒤 검수 화면으로 이동합니다.</p>
+          <ol class="guide-steps">
+            <li>
+              <span>1</span>
+              <div>
+                <strong>불러오기</strong>
+                <p>이미지와 라벨 파일(JSON/TXT)이 있는 로컬 폴더를 선택하거나, 클라우드 프로젝트를 불러옵니다. 파일은 브라우저 안에서만 읽습니다.</p>
+              </div>
+            </li>
+            <li>
+              <span>2</span>
+              <div>
+                <strong>겹쳐 보기</strong>
+                <p>이미지 위에 바운딩 박스와 클래스명이 바로 표시됩니다. 키보드로 다음 이미지로 넘기며 빠르게 훑습니다.</p>
+              </div>
+            </li>
+            <li>
+              <span>3</span>
+              <div>
+                <strong>오류 찾기</strong>
+                <p>라벨이 없는 이미지, 이미지가 없는 라벨, 기준에 맞지 않는 박스는 <b>UNMATCH</b>로 묶어 보여줍니다. 목록에서 바로 이동해 확인합니다.</p>
+              </div>
+            </li>
+          </ol>
         </div>
-        <div class="workspace-actions">
-          <button class="primary" id="startToolButton" type="button">검수 시작</button>
+
+        <div class="detail-grid">
+          <div><strong>Overlay</strong><span>이미지 위에 박스·클래스 표시</span></div>
+          <div><strong>Unmatch</strong><span>누락·불일치 항목 자동 표시</span></div>
+          <div><strong>Local / Cloud</strong><span>로컬 폴더 또는 클라우드 프로젝트</span></div>
+        </div>
+
+        <div class="tool-foot">
+          <a class="button primary" href="./visionqc/">검수 시작 →</a>
+          <span class="tool-note">로그인 없이 바로 사용할 수 있습니다.</span>
         </div>
       </section>
     </main>
 
-    <div class="modal-backdrop hidden" id="introModal" role="dialog" aria-modal="true" aria-labelledby="introTitle">
-      <section class="modal intro-modal">
-        <button class="close-button" id="closeIntroButton" type="button" aria-label="소개 닫기">×</button>
-        <div class="carousel">
-          <div class="gif-panel" id="gifPanel">
-            <div class="scan-line"></div>
-            <div class="bbox one"></div>
-            <div class="bbox two"></div>
-            <div class="bbox three"></div>
-          </div>
-          <div class="intro-copy">
-            <p class="eyebrow">Tool Guide</p>
-            <h2 id="introTitle">Vision QC 사용 흐름</h2>
-            <p id="introText">이미지와 라벨 파일을 업로드하고, 클래스와 박스 오류를 한 화면에서 확인합니다.</p>
-            <div class="dots" aria-hidden="true">
-              <span class="dot active"></span>
-              <span class="dot"></span>
-              <span class="dot"></span>
-            </div>
-            <button class="primary intro-start" id="introStartButton" type="button">검수 시작</button>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <script type="module" src="./script.js"></script>
+    <footer>
+      <img class="footer-logo" src="/lilo-wordmark.png" alt="Lilo" width="140" height="60" />
+      <span>Vision QC · 돈세잼 · Drop Shop · 프로필 제작</span>
+    </footer>
   </body>
 </html>
