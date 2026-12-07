@@ -238,8 +238,8 @@ import { createCache, signature, mergeWrites } from './api-core.js';
     if(sel&&!limit)return `<div class="budget-line none"><small>${[...sel].map(esc).join(' · ')} · 예산 미설정</small></div>`;
     const used=sum(varRows.filter(r=>sel?sel.has(r.category||'기타'):cats.has(r.category)));
     const other=sel?0:sum(varRows.filter(r=>!cats.has(r.category)));
-    const left=limit-used;
-    return `<div class="budget-line"><span>예산 <b>${money(limit)}</b></span><span>잔액 <b class="${left<0?'neg':''}">${money(left)}</b></span><span class="allow">하루 <b>${allowance(left)}</b></span>${other>0?`<span class="other">미예산 <b>${money(other)}</b></span>`:''}</div>`;
+    const left=limit-used, target=sel?null:budgetTotalOf(month), goal=target&&Number(target.amount)!==limit?`<small class="target">(목표 ${money(target.amount)})</small>`:'';
+    return `<div class="budget-line"><span>예산 <b>${money(limit)}</b>${goal}</span><span>잔액 <b class="${left<0?'neg':''}">${money(left)}</b></span><span class="allow">하루 <b>${allowance(left)}</b></span>${other>0?`<span class="other">미예산 <b>${money(other)}</b></span>`:''}</div>`;
   }
   // --- Analysis tab: income split + 12-month trend (shared metrics from extras.js).
   function analysis(){
@@ -268,7 +268,30 @@ import { createCache, signature, mergeWrites } from './api-core.js';
     const svg=`<svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${y}년 월별 수입·변동지출·고정지출·저축·투자 추이"><rect class="now-band" x="${(L+cw*mi).toFixed(1)}" y="${T-6}" width="${cw.toFixed(1)}" height="${H-T-B+10}" rx="6"/>${[0,.25,.5,.75].map(f=>`<line class="gridline" x1="${L}" x2="${W-R}" y1="${(T+(H-T-B)*f).toFixed(1)}" y2="${(T+(H-T-B)*f).toFixed(1)}"/>`).join('')}<line class="axis" x1="${L}" x2="${W-R}" y1="${H-B+2}" y2="${H-B+2}"/>${lines}${dots}${labels}</svg>`;
     const legend=`<div class="legend">${series.map(([l,,c])=>`<span><i class="${c}"></i>${l}</span>`).join('')}</div>`;
     const table=`<details class="more"><summary>월별 숫자 보기</summary><div class="table-wrap"><table class="grid"><thead><tr><th>월</th>${series.map(s=>`<th>${s[0]}</th>`).join('')}</tr></thead><tbody>${per.map((r,i)=>`<tr class="${i===mi?'now':''}"><th>${i+1}월</th>${series.map(s=>`<td>${money(r[s[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
-    return split+panel(`${y}년 월별 추이`,any?svg+legend+table:empty('기록이 쌓이면 월별 추이를 볼 수 있어요.'));
+    return budgetChart()+split+panel(`${y}년 월별 추이`,any?svg+legend+table:empty('기록이 쌓이면 월별 추이를 볼 수 있어요.'));
+  }
+  // 예산 대비 지출: diverging SVG bars per variable category for the viewed month — remaining extends LEFT (mint), overspend RIGHT (coral);
+  // unbudgeted spend counts fully as over with a 예산 없음 tag. Sort: biggest overspend first, then biggest remainder. Footer = the whole envelope.
+  function budgetChart(){
+    const budgets=new Map(); for(const r of records.filter(r=>r.kind==='budget'&&r.month===month))budgets.set(r.category,(budgets.get(r.category)||0)+(Number(r.amount)||0));
+    const spent=new Map(); for(const r of monthly('expense').filter(r=>r.flow!=='fixed')){const c=r.category||'기타';spent.set(c,(spent.get(c)||0)+(Number(r.amount)||0));}
+    const cats=[...new Set([...budgets.keys(),...spent.keys()])].map(c=>({c,b:budgets.get(c)||0,s:spent.get(c)||0,has:budgets.has(c)})).map(x=>({...x,d:x.b-x.s})).filter(x=>x.has||x.s>0);
+    const tools=btn('budgets','예산 조정','text');
+    if(!cats.length)return panel('예산 대비 지출',empty('예산을 정하거나 지출을 기록하면 카테고리별 잔여를 볼 수 있어요.'),tools);
+    cats.sort((a,b)=>(a.d<0)!==(b.d<0)?(a.d<0?-1:1):a.d<0?a.d-b.d:b.d-a.d);
+    const num=n=>(n<0?'−':'+')+new Intl.NumberFormat('ko-KR').format(Math.abs(n));
+    const W=360,RH=28,LW=104,CX=LW+(W-LW)/2,HALF=(W-LW)/2,BAR=HALF-62,maxAbs=Math.max(1,...cats.map(x=>Math.abs(x.d))),H=cats.length*RH+6;
+    const trunc=s=>{const a=[...String(s)];return a.length>7?a.slice(0,6).join('')+'…':s;};
+    const rowsSvg=cats.map((x,i)=>{const y=i*RH+3, mid=y+RH/2, len=Math.max(x.d===0?0:3,Math.round(BAR*Math.abs(x.d)/maxAbs)), over=x.d<0, cls=over?'over':'under';
+      const label=`<text class="blabel" x="0" y="${x.has?mid+4:mid}"><tspan class="cemoji">${categoryEmoji(x.c)}</tspan> ${esc(trunc(x.c))}</text>${x.has?'':`<text class="nob" x="0" y="${mid+11}">예산 없음</text>`}`;
+      const bar=over?`<rect class="${cls}" x="${CX}" y="${mid-8}" width="${len}" height="16" rx="4"/><text class="amt ${cls}" x="${CX+len+5}" y="${mid+4}">${num(x.d)}</text>`
+        :`<rect class="${cls}" x="${CX-len}" y="${mid-8}" width="${len}" height="16" rx="4"/><text class="amt ${cls}" x="${CX-len-5}" y="${mid+4}" text-anchor="end">${num(x.d)}</text>`;
+      return `<g class="bvs-row ${cls}" data-cat="${esc(x.c)}" data-diff="${x.d}">${label}${bar}</g>`;}).join('');
+    const svg=`<svg class="bvs-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="카테고리별 예산 잔여와 초과"><line class="bvs-axis" x1="${CX}" x2="${CX}" y1="0" y2="${H}"/>${rowsSvg}</svg>`;
+    const A=sum([...budgets.values()].map(v=>({amount:v}))), B=sum([...spent.values()].map(v=>({amount:v}))), C=A-B;
+    const foot=`<div class="bvs-foot"><span>예산 합계 <b>${money(A)}</b></span><span>지출 <b>${money(B)}</b></span><span>전체 잔여 <b class="${C<0?'neg':'pos'}">${signed(C)}</b></span></div>`;
+    const legend=`<div class="legend bvs-legend"><span><i class="under"></i>남은 예산</span><span><i class="over"></i>초과</span></div>`;
+    return panel('예산 대비 지출',foot+svg+legend,tools);
   }
   function home(){const exp=monthly('expense'),inc=monthly('income'),varExp=exp.filter(r=>r.flow!=='fixed'),fixedExp=exp.filter(r=>r.flow==='fixed');
     const M=window.extras?.metrics, m=typeof M==='function'?M(records,month):{income:sum(inc),totalExpense:sum(exp)};
@@ -298,15 +321,31 @@ import { createCache, signature, mergeWrites } from './api-core.js';
   // Compact template picker: a pick prefills the inline row (templates themselves are managed in 설정).
   function templates(){const list=records.filter(r=>r.kind==='template'&&r.target===tab);dialog('템플릿 불러오기',(list.length?`<div class="chips">${list.map(r=>btn('use',`＋ ${esc(r.label)} <small>${money(r.amount)}</small>`,'chip',r.id)).join('')}</div>`:empty('자주 쓰는 내역을 설정에서 등록하면 여기서 바로 불러올 수 있어요.'))+btn('page','설정에서 템플릿 관리 ›','text','settings'));}
   // Budget sheet: every variable-expense category with its budget for the viewed month, editable in place.
+  // Sticky header = live 총 예산 (sum of inputs) + optional 예산 목표 (record kind 'budgetTotal' {month,amount}) + 배분 잔여 (target − sum);
+  // each row shows the month's spend and live 잔액 so leftover can be moved between categories while keeping the total.
   let removedBudgets=new Set();
-  const brow=(c,v)=>`<div class="brow" data-cat="${esc(c)}"><b>${esc(c)}</b><input type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" value="${esc(v)}" aria-label="${esc(c)} 예산" placeholder="0">${btn('brow-remove','✕','icon')}</div>`;
+  const signed=n=>(n<0?'−':'+')+money(Math.abs(n));
+  const brow=(c,v,spent=0)=>`<div class="brow" data-cat="${esc(c)}" data-spent="${spent}"><b><span class="bname"><span class="cemoji">${categoryEmoji(c)}</span> ${esc(c)}</span><small class="bspent">지출 ${money(spent)} · 잔액 <i class="bleft">${signed((Number(v)||0)-spent)}</i></small></b><input type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" value="${esc(v)}" aria-label="${esc(c)} 예산" placeholder="0">${btn('brow-remove','✕','icon')}</div>`;
+  const budgetTotalOf=mk=>records.find(r=>r.kind==='budgetTotal'&&r.month===mk);
+  function budgetLive(){
+    const f=$('#ledger-budgets'); if(!f)return;
+    let total=0; for(const d of f.querySelectorAll('.brow[data-cat]')){const v=Number(d.querySelector('input').value)||0, spent=Number(d.dataset.spent)||0, left=v-spent; total+=v; const i=d.querySelector('.bleft'); i.textContent=signed(left); i.className='bleft'+(left<0?' neg':'');}
+    $('#bsum').textContent=money(total);
+    const t=f.elements.total.value, rest=$('#brest'); if(t===''){rest.textContent='목표를 정하면 배분 잔여가 보여요'; rest.className='brest none'; return;}
+    const diff=(Number(t)||0)-total; rest.innerHTML=`배분 잔여 · <b>${signed(diff)}</b>`; rest.className='brest '+(diff<0?'neg':'pos');
+  }
   function budgetSheet(){
     removedBudgets=new Set();
     const budgets=records.filter(r=>r.kind==='budget'&&r.month===month);
+    const varRows=monthly('expense').filter(r=>r.flow!=='fixed'), spentOf=c=>sum(varRows.filter(r=>(r.category||'기타')===c));
     const cats=[...new Set([...budgets.map(r=>r.category),...records.filter(r=>r.kind==='expense'&&r.flow!=='fixed').map(r=>r.category)].filter(Boolean))];
     const [y,mo]=month.split('-').map(Number);
-    dialog(`${y}년 ${mo}월 예산 설정`,`<form id="ledger-budgets"><p class="muted">카테고리별 월 예산을 정하면 지출 화면에 잔액과 하루 사용 가능액이 보여요. 빈칸이나 0은 예산을 지워요.</p><div id="brows">${cats.map(c=>brow(c,sum(budgets.filter(b=>b.category===c))||'')).join('')}</div><div class="brow new"><input id="bnew-cat" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리"><input id="bnew-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="금액" aria-label="새 카테고리 예산">${btn('brow-add','추가','text')}</div>${mo<12?`<label class="check"><input type="checkbox" name="rest">${y}년 남은 달(${mo+1}~12월)에도 같은 예산 적용</label>`:''}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+    const target=budgetTotalOf(month);
+    const head=`<div class="bhead"><div class="bh-row"><span>총 예산 <b id="bsum">${money(sum(budgets))}</b></span><label class="bh-target">예산 목표<input name="total" id="btotal" type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" placeholder="미설정" value="${target?esc(target.amount):''}" aria-label="월 예산 목표"></label></div><div id="brest" class="brest none"></div></div>`;
+    dialog(`${y}년 ${mo}월 예산 설정`,`<form id="ledger-budgets">${head}<p class="muted">목표 총액을 정하고 카테고리별로 나눠요. 빈칸이나 0은 예산을 지워요. ${btn('budget-prev','지난달 예산 불러오기','link')}</p><div id="brows">${cats.map(c=>brow(c,sum(budgets.filter(b=>b.category===c))||'',spentOf(c))).join('')}</div><div class="brow new"><input id="bnew-cat" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리"><input id="bnew-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="금액" aria-label="새 카테고리 예산">${btn('brow-add','추가','text')}</div>${mo<12?`<label class="check"><input type="checkbox" name="rest">${y}년 남은 달(${mo+1}~12월)에도 같은 예산 적용</label>`:''}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+    budgetLive();
   }
+  document.addEventListener('input',e=>{if(e.target.closest('#ledger-budgets'))budgetLive();});
   function editor(kind,r={},copy=false){
     const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO(),records});
     if(extra){
@@ -332,8 +371,12 @@ import { createCache, signature, mergeWrites } from './api-core.js';
     case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(email)}</small>${btn('logout','로그아웃','text')}</div>`);
     case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'templates':return templates();case 'budgets':return budgetSheet();
     case 'use':{if(!r)return;stash();const q=quickState(r.target);q.category=r.category||'';q.label=r.label||'';q.amount=r.amount??'';sheet.close();if(page!=='home'||tab!==r.target){page='home';tab=r.target;}focusQuick=true;return render(true);}
-    case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt));removedBudgets.delete(cat);c.value='';a.value='';c.focus();return;}
-    case 'brow-remove':{const row=el.closest('.brow');removedBudgets.add(row.dataset.cat);row.remove();return;}
+    case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt,sum(monthly('expense').filter(r=>r.flow!=='fixed'&&(r.category||'기타')===cat))));removedBudgets.delete(cat);c.value='';a.value='';c.focus();budgetLive();return;}
+    case 'brow-remove':{const row=el.closest('.brow');removedBudgets.add(row.dataset.cat);row.remove();budgetLive();return;}
+    // 지난달 예산 불러오기: previous month's category budgets + 목표 fill the inputs (rows added as needed); nothing is saved until 저장.
+    case 'budget-prev':{const [y,mo]=month.split('-').map(Number), pm=mo===1?monthKey(y-1,12):monthKey(y,mo-1);const prev=records.filter(r=>r.kind==='budget'&&r.month===pm), pt=budgetTotalOf(pm);if(!prev.length&&!pt){notify('지난달 예산이 없어요.');return;}
+      for(const b of prev){const ex=[...$('#brows').children].find(d=>d.dataset.cat===b.category);if(ex)ex.querySelector('input').value=Number(b.amount)||0;else $('#brows').insertAdjacentHTML('beforeend',brow(b.category,Number(b.amount)||0,sum(monthly('expense').filter(r=>r.flow!=='fixed'&&(r.category||'기타')===b.category))));removedBudgets.delete(b.category);}
+      if(pt)$('#btotal').value=Number(pt.amount)||0;budgetLive();notify(`${Number(pm.slice(5))}월 예산을 불러왔어요. 저장을 눌러 확정해요.`);return;}
     // 고정지출/저축·투자 항목 (설정): 중지/재개 toggles generation for future months; 삭제 removes the item (existing month rows stay).
     case 'item-toggle':{if(!r)return;const p={...r,active:r.active===false};delete p.id;await save(p,r.id);notify(p.active?'항목을 다시 켰어요.':'항목을 중지했어요. 다음 달부터 추가되지 않아요.');return;}
     case 'item-delete':if(!r)return;if(!confirm('이 항목을 지울까요? 이미 기록된 달의 내역은 그대로 남아요.'))return;await remove(r.id);notify('항목을 지웠어요.');return;
@@ -346,6 +389,7 @@ import { createCache, signature, mergeWrites } from './api-core.js';
   function budgetOps(f,fields){
     const list=[...f.querySelectorAll('.brow[data-cat]')].map(d=>({category:d.dataset.cat,amount:Number(d.querySelector('input').value)||0}));
     if(list.some(x=>x.amount<0||!Number.isSafeInteger(x.amount)))throw Error('금액을 확인해 주세요.');
+    const total=fields.total===''||fields.total==null?null:Number(fields.total); if(total!=null&&(total<0||!Number.isSafeInteger(total)))throw Error('예산 목표를 확인해 주세요.');
     const [y,mo]=month.split('-').map(Number), months=fields.rest?Array.from({length:13-mo},(_,i)=>monthKey(y,mo+i)):[month], ops=[];
     for(const mk of months){
       const existing=records.filter(r=>r.kind==='budget'&&r.month===mk);
@@ -355,6 +399,10 @@ import { createCache, signature, mergeWrites } from './api-core.js';
         else for(const d of same)ops.push(['DELETE',d.id]);
       }
       for(const b of existing)if(!list.some(x=>x.category===b.category)&&(mk===month||removedBudgets.has(b.category)))ops.push(['DELETE',b.id]);
+      // 예산 목표 (budgetTotal): upsert when set, delete when cleared; follows the same months as the category budgets.
+      const cur=records.filter(r=>r.kind==='budgetTotal'&&r.month===mk);
+      if(total>0){ if(!cur.length)ops.push(['POST',null,{kind:'budgetTotal',month:mk,amount:total}]); else if(Number(cur[0].amount)!==total)ops.push(['PUT',cur[0].id,{kind:'budgetTotal',month:mk,amount:total}]); for(const d of cur.slice(1))ops.push(['DELETE',d.id]); }
+      else for(const d of cur)ops.push(['DELETE',d.id]);
     }
     return ops;
   }
