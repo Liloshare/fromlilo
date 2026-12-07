@@ -16,29 +16,47 @@
   </head>
   <body>
     <header class="site-header" aria-label="주요 메뉴">
-      <a class="brand" href="./index.html#top" aria-label="Lilo 홈">
-        <img class="brand-mark" src="/favicon.png" alt="" width="38" height="38" />
+      <a class="brand" href="/" aria-label="Lilo 홈">
+        <img class="brand-mark" src="/favicon.png" alt="" width="36" height="36" />
         <span>Lilo</span>
       </a>
       <nav>
-        <a href="./index.html#main">주요 서비스</a>
-        <a href="./index.html#next">준비 중</a>
-        <a href="./index.html#waitlist">알림 받기</a>
+        <a href="/tools/">Vision QC</a>
+        <a href="/apps/donsejam/">돈세잼</a>
+        <a href="/#next">준비 중</a>
+        <a href="/#waitlist">알림 받기</a>
       </nav>
     </header>
 
     <main class="service-page">
       <section class="service-detail profile-card">
-        <p class="eyebrow">AI Service · Coming soon</p>
-        <h1>프로필 제작하기</h1>
-        <p class="lead">사진을 업로드하고 원하는 분위기를 고르면 프로필용 결과물을 제작합니다.</p>
-        <div class="detail-grid">
-          <div><strong>Upload</strong><span>기본 사진과 원하는 스타일 전달</span></div>
-          <div><strong>Generate</strong><span>프로필 콘셉트별 이미지 제작</span></div>
-          <div><strong>Deliver</strong><span>확인 후 결과물 전달</span></div>
+        <div class="tool-head">
+          <div>
+            <p class="eyebrow">AI Service · Coming soon</p>
+            <h1>프로필 제작하기</h1>
+            <p class="lead">사진을 업로드하고 원하는 분위기를 고르면 프로필용 결과물을 제작합니다.</p>
+          </div>
+          <a class="button primary tool-start" href="/#waitlist">오픈 알림 받기</a>
         </div>
-        <a class="button primary" href="./index.html#waitlist">오픈 알림 받기</a>
+        <div class="guide">
+          <div class="mock profile-shot" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          <div class="detail-grid" style="grid-template-columns: 1fr">
+            <div><strong>Upload</strong><span>기본 사진과 원하는 스타일 전달</span></div>
+            <div><strong>Generate</strong><span>프로필 콘셉트별 이미지 제작</span></div>
+            <div><strong>Deliver</strong><span>확인 후 결과물 전달</span></div>
+          </div>
+        </div>
       </section>
     </main>
+
+    <footer>
+      <img class="footer-logo" src="/lilo-wordmark.png" alt="Lilo" width="96" height="41" />
+      <span>돈세잼 · Vision QC · Drop Shop · 프로필 제작</span>
+    </footer>
   </body>
 </html>

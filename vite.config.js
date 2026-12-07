@@ -9,6 +9,7 @@ export default defineConfig({
         aiProfile: resolve(__dirname, "ai-profile.html"),
         shop: resolve(__dirname, "shop.html"),
         tools: resolve(__dirname, "tools/index.html"),
+        donsejamIntro: resolve(__dirname, "apps/donsejam/index.html"),
         visionQc: resolve(__dirname, "tools/visionqc/index.html"),
         legacyBboxQcCurrent: resolve(__dirname, "tools/bboxqc/index.html"),
         legacyToolsApp: resolve(__dirname, "tools/app.html"),

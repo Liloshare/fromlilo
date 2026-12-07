@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Lilo - Vision QC 검수 도구와 가계부 앱 돈세잼을 운영하고, Drop Shop과 프로필 제작 서비스를 준비하는 작은 실험실."
+      content="Lilo - 라벨 검수 도구 Vision QC와 가계부 앱 돈세잼을 운영하고, Drop Shop과 프로필 제작 서비스를 준비하는 작은 실험실."
     />
     <title>Lilo | Vision QC · 돈세잼</title>
     <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png" />
@@ -20,14 +20,15 @@
   </head>
   <body>
     <header class="site-header" aria-label="주요 메뉴">
-      <a class="brand" href="./index.html#top" aria-label="Lilo 홈">
-        <img class="brand-mark" src="/favicon.png" alt="" width="38" height="38" />
+      <a class="brand" href="/" aria-label="Lilo 홈">
+        <img class="brand-mark" src="/favicon.png" alt="" width="36" height="36" />
         <span>Lilo</span>
       </a>
       <nav>
-        <a href="./index.html#main">주요 서비스</a>
-        <a href="./index.html#next">준비 중</a>
-        <a href="./index.html#waitlist">알림 받기</a>
+        <a href="/tools/">Vision QC</a>
+        <a href="/apps/donsejam/">돈세잼</a>
+        <a href="/#next">준비 중</a>
+        <a href="/#waitlist">알림 받기</a>
       </nav>
     </header>
 
@@ -37,12 +38,12 @@
           <p class="eyebrow">Lilo</p>
           <h1>작은 아이디어도<br class="mobile-only" /> 바로 구현하는 <br class="mobile-only" /> Lilo.</h1>
           <p class="lead">
-            지금 바로 쓸 수 있는 두 가지 — 이미지 라벨 검수 도구 <strong>Vision QC</strong>와
-            가계부 앱 <strong>돈세잼</strong>. 그리고 다음 것들을 천천히 준비합니다.
+            지금 바로 쓸 수 있는 두 가지 — 라벨 검수 도구 <strong>Vision QC</strong>와
+            목표·예산·공유까지 챙기는 가계부 <strong>돈세잼</strong>.
           </p>
           <div class="hero-actions">
-            <a class="button primary" href="./tools/">Vision QC 열기</a>
-            <a class="button secondary" href="./donsejam/">돈세잼 열기</a>
+            <a class="button primary" href="/apps/donsejam/">돈세잼 알아보기</a>
+            <a class="button secondary" href="/tools/">Vision QC 알아보기</a>
           </div>
         </div>
 
@@ -52,7 +53,23 @@
             <span class="slot-count">2 services</span>
           </div>
           <div class="main-grid">
-            <a class="slot-card qa-card" href="./tools/">
+            <a class="slot-card ledger-card" href="/apps/donsejam/">
+              <div class="card-top">
+                <span class="tag">App</span>
+                <span class="price live">Live</span>
+              </div>
+              <div class="slot-visual ledger-visual" aria-hidden="true">
+                <div class="ledger-row"><span>여행 · 숙소</span><i></i><b>-184,000</b></div>
+                <div class="ledger-row"><span>식비</span><i></i><b>-12,500</b></div>
+                <div class="ledger-row"><span>목표 적금</span><i></i><b class="plus">+500,000</b></div>
+                <div class="ledger-bar"><span style="width: 62%"></span></div>
+              </div>
+              <strong>돈세잼</strong>
+              <p>자산 목표 · 예산 · 함께 쓰는 여행 가계부. 내 데이터는 나만, 엑셀로도 OK.</p>
+              <span class="card-link">알아보기</span>
+            </a>
+
+            <a class="slot-card qa-card" href="/tools/">
               <div class="card-top">
                 <span class="tag">Tool</span>
                 <span class="price live">Live</span>
@@ -64,31 +81,15 @@
               </div>
               <strong>Vision QC</strong>
               <p>이미지와 라벨을 겹쳐 보고 클래스·박스 오류를 바로 찾는 검수 도구.</p>
-              <span class="card-link">툴 열기</span>
-            </a>
-
-            <a class="slot-card ledger-card" href="./donsejam/">
-              <div class="card-top">
-                <span class="tag">App</span>
-                <span class="price live">Live</span>
-              </div>
-              <div class="slot-visual ledger-visual" aria-hidden="true">
-                <div class="ledger-row"><span>식비</span><i></i><b>-12,500</b></div>
-                <div class="ledger-row"><span>교통</span><i></i><b>-1,550</b></div>
-                <div class="ledger-row"><span>월급</span><i></i><b class="plus">+2,800,000</b></div>
-                <div class="ledger-bar"><span style="width: 62%"></span></div>
-              </div>
-              <strong>돈세잼</strong>
-              <p>돈 세다 잠들자. 고정비는 자동으로, 예산은 한 줄로 보는 가계부.</p>
-              <span class="card-link">가계부 열기</span>
+              <span class="card-link">알아보기</span>
             </a>
           </div>
         </div>
       </section>
 
       <section class="ticker" aria-label="Lilo 활용 분야">
-        <span>VISION QC</span>
         <span>돈세잼</span>
+        <span>VISION QC</span>
         <span>DROP SHOP</span>
         <span>프로필 제작</span>
         <span>SMALL LAUNCHES</span>
@@ -101,6 +102,22 @@
         </div>
 
         <div class="feature-grid">
+          <article class="feature-card ledger-card">
+            <div class="card-top">
+              <span class="tag">App · 돈세잼</span>
+              <span class="price live">Live</span>
+            </div>
+            <h3>돈 세다 잠들자. 목표·예산·공유를 한 앱에서.</h3>
+            <p>모으는 돈은 목표까지 얼마 남았는지, 쓰는 돈은 예산에서 얼마 남았는지, 여행처럼 같이 쓰는 돈은 같이 적습니다.</p>
+            <ul class="feature-list two-col">
+              <li><strong>자산 · 목표 달성</strong><span>목표 금액을 정하면 달성률이 바로 보여요</span></li>
+              <li><strong>지출 · 예산 관리</strong><span>카테고리별 예산, 넘기면 빨간 표시</span></li>
+              <li><strong>공유 · 여행 가계부</strong><span>여행 같은 테마 지출은 함께 적고 함께 정산</span></li>
+              <li><strong>내 데이터는 나만</strong><span>계정에만 묶인 기록, 엑셀로 내보내기·불러오기</span></li>
+            </ul>
+            <a class="button primary" href="/apps/donsejam/">돈세잼 알아보기</a>
+          </article>
+
           <article class="feature-card qa-card">
             <div class="card-top">
               <span class="tag">Tool · Vision QC</span>
@@ -108,27 +125,13 @@
             </div>
             <h3>라벨 검수, 브라우저에서 바로.</h3>
             <p>이미지와 라벨 파일을 올리면 바운딩 박스와 클래스를 겹쳐 보여줍니다. 설치 없이, 로컬 파일 그대로 검수합니다.</p>
-            <ul class="feature-list">
+            <ul class="feature-list two-col">
               <li><strong>Overlay</strong><span>이미지 위에 박스·클래스 표시</span></li>
               <li><strong>Unmatch</strong><span>누락·불일치 항목 자동 표시</span></li>
-              <li><strong>Local / Cloud</strong><span>로컬 폴더 또는 클라우드 프로젝트 불러오기</span></li>
+              <li><strong>Local / Cloud</strong><span>로컬 폴더 또는 클라우드 프로젝트</span></li>
+              <li><strong>No install</strong><span>로그인 없이 브라우저에서 바로</span></li>
             </ul>
-            <a class="button primary" href="./tools/">Vision QC 열기</a>
-          </article>
-
-          <article class="feature-card ledger-card">
-            <div class="card-top">
-              <span class="tag">App · 돈세잼</span>
-              <span class="price live">Live</span>
-            </div>
-            <h3>엑셀 가계부를 폰 안으로.</h3>
-            <p>매달 반복되는 고정비와 반복 지출은 자동으로 채우고, 카테고리별 예산은 한 줄 칩으로 확인합니다. Google 로그인으로 어디서나 이어서 씁니다.</p>
-            <ul class="feature-list">
-              <li><strong>Auto fill</strong><span>고정비·반복 지출 자동 입력</span></li>
-              <li><strong>Budget</strong><span>카테고리별 예산, 초과 시 빨간 표시</span></li>
-              <li><strong>Sync</strong><span>Google 로그인, 기기 간 동기화</span></li>
-            </ul>
-            <a class="button primary" href="./donsejam/">돈세잼 열기</a>
+            <a class="button primary" href="/tools/">Vision QC 알아보기</a>
           </article>
         </div>
       </section>
@@ -177,10 +180,7 @@
         <div class="workflow-copy">
           <p class="eyebrow">how it runs</p>
           <h2>만들고, 올리고, 다듬고.</h2>
-          <p>
-            큰 계획보다 쓸 수 있는 것을 먼저 올립니다.
-            도구든 앱이든 상품이든, 같은 도메인에서 작게 시작하고 반응을 보며 고칩니다.
-          </p>
+          <p>큰 계획보다 쓸 수 있는 것을 먼저 올립니다. 도구든 앱이든 상품이든, 같은 도메인에서 작게 시작하고 반응을 보며 고칩니다.</p>
         </div>
         <div class="steps">
           <div><span>1</span><strong>만들기</strong><p>필요한 기능만 담아 작게 만듭니다.</p></div>
@@ -206,8 +206,8 @@
     </main>
 
     <footer>
-      <img class="footer-logo" src="/lilo-wordmark.png" alt="Lilo" width="140" height="60" />
-      <span>Vision QC · 돈세잼 · Drop Shop · 프로필 제작</span>
+      <img class="footer-logo" src="/lilo-wordmark.png" alt="Lilo" width="96" height="41" />
+      <span>돈세잼 · Vision QC · Drop Shop · 프로필 제작</span>
     </footer>
   </body>
 </html>
