@@ -98,7 +98,8 @@ export async function ensureTabs(spreadsheetId, opts) {
   if (missing.length) await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}:batchUpdate`, { ...opts, method: 'POST', body: { requests: missing.map(t => ({ addSheet: { properties: { title: t.title, gridProperties: { frozenRowCount: 1 } } } })) } });
   return { title: meta.properties?.title || '', added: missing.map(t => t.title) };
 }
-// Export the given tabs: one batchClear, then one batchUpdate (RAW).
+// Export the given tabs: one values:batchClear, then one values:batchUpdate (RAW). Both touch cell values only — the
+// basic filter / hidden flag / formats set by applyLayout survive, so auto-sync never resets the user's month/trip filter.
 export async function pushTabs(spreadsheetId, records, titles, opts) {
   const plan = exportPlan(records, titles);
   if (!plan.data.length) return plan;
@@ -107,7 +108,7 @@ export async function pushTabs(spreadsheetId, records, titles, opts) {
   await sheetsRequest(`${base}:batchUpdate`, { ...opts, method: 'POST', body: { valueInputOption: 'RAW', data: plan.data } });
   return plan;
 }
-// Computed tabs (월별요약 · 자산현황 · 변동지출분석) + raw tab styling, in one batchUpdate. Reads the current
+// Computed tabs (월별요약 · 자산현황 · 변동지출분석 · 여행요약) + raw tab styling (month/trip filters, hidden 자산·저축·투자, tab order), in one batchUpdate. Reads the current
 // {title, sheetId} list first so a previous export's computed tabs are deleted and rebuilt (charts included).
 export async function applyLayout(spreadsheetId, records, opts, now = new Date()) {
   const meta = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`, opts);
@@ -294,7 +295,7 @@ export async function act(action, value) {
   const c = state.ctx; if (!c) return;
   switch (action) {
     case 'sheets-connect': try { await connect(); } catch (e) { c.render(); fail(e); } return;
-    case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">연결할 구글 시트의 주소(URL)나 ID를 붙여 넣어 주세요. 없는 탭은 자동으로 만들고, 기존 탭의 내용은 내보내기 때 덮어써요. 월별요약·자산현황·변동지출분석 탭은 전체 내보내기마다 새로 만들어져요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
+    case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">연결할 구글 시트의 주소(URL)나 ID를 붙여 넣어 주세요. 없는 탭은 자동으로 만들고, 기존 탭의 내용은 내보내기 때 덮어써요. 월별요약·자산현황·변동지출분석·여행요약 탭은 전체 내보내기마다 새로 만들어져요. 자산·저축·투자 탭은 숨겨지고(요약 탭이 대신 보여줘요), 지출·수입·예산 탭은 이번 달만, 여행 탭은 최근 여행만 보이도록 필터가 걸려요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
     case 'sheets-export': try { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); } catch (e) { fail(e); } return;
     case 'sheets-sync-now': hideToast(); state.silentFailed = false; try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
     case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }

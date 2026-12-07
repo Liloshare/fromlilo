@@ -3,8 +3,20 @@
 // sheets.js feeds it the spreadsheet's {title → sheetId} map and the records; tests call it directly.
 // Convention (mirrors the user's workbook): yellow = manual input, grey = auto-calculated, dark grey =
 // totals, mint header rows. Everything is a live formula over the 7 raw tabs; the year lives in 월별요약!B2.
-export const SUMMARY = '월별요약', ASSETS = '자산현황', VARIABLE = '변동지출분석';
-export const COMPUTED_TITLES = [SUMMARY, ASSETS, VARIABLE];
+export const SUMMARY = '월별요약', ASSETS = '자산현황', VARIABLE = '변동지출분석', TRIPS = '여행요약';
+export const COMPUTED_TITLES = [SUMMARY, ASSETS, VARIABLE, TRIPS];
+// Raw tabs the user never needs to read (they only feed 자산현황 / 월별요약 formulas) are hidden; auto-sync still
+// writes them. Visible raw tab order after the 3 computed tabs: 지출 · 수입 · 예산 · 여행 · 설정.
+export const HIDDEN_TITLES = ['자산', '저축·투자'];
+export const RAW_ORDER = ['지출', '수입', '예산', '여행', '설정', ...HIDDEN_TITLES];
+// "YYYY-MM" of `now` in Asia/Seoul (the app's calendar), independent of the browser/OS time zone.
+export function seoulMonth(now = new Date()) {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).formatToParts(now).filter(x => x.type !== 'literal').map(x => [x.type, x.value]));
+    if (p.year && p.month) return `${p.year}-${p.month}`;
+  } catch { /* fall back to local time */ }
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
 // Fixed sheetIds let the fill requests reference the tabs added earlier in the same batchUpdate; when a
 // previous export's tabs still hold those ids (they are deleted in the same batch) we step to a fresh block.
 export function computedIds(sheets = []) {
@@ -15,7 +27,9 @@ export function computedIds(sheets = []) {
 export const ASSET_CATS = ['현금', '저축', '연금', '투자'];
 // Raw tab columns (must match TABS in sheets.js) → '탭'!$X:$X ranges.
 const RAW = { 지출: { date: 'A', flow: 'B', cat: 'C', amt: 'E' }, 수입: { date: 'A', amt: 'D' }, 예산: { month: 'A', cat: 'B', amt: 'C' },
-  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', contrib: 'D' }, 여행: { date: 'B', item: 'C', payer: 'E', amt: 'F' }, 설정: { type: 'A', key: 'B', val: 'C' } };
+  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', type: 'B', item: 'C', contrib: 'D', gain: 'E' }, 여행: { trip: 'A', date: 'B', item: 'C', cat: 'D', payer: 'E', amt: 'F' }, 설정: { type: 'A', key: 'B', val: 'C' } };
+export const GAIN_HEADER = '이자·손익'; // must equal the 저축·투자 raw tab header (TABS in sheets.js) → column E
+const BUDGET_ITEM = '여행 예산'; // the per-trip budget row written to the 여행 raw tab (sheets.js) — excluded from spend sums
 export const rng = (tab, col) => `'${tab}'!$${RAW[tab][col]}:$${RAW[tab][col]}`;
 export const col = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26)); // 0-based → A, B, … AA
 const q = s => `"${String(s).replace(/"/g, '""')}"`;
@@ -157,6 +171,13 @@ export function assetAccounts(records) {
   const list = [...seen.values()].sort((a, b) => order(a[1]) - order(b[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return list.length ? list : [['(계정 없음)', '현금']];
 }
+// Distinct saving/investment items [label, 저축|투자] (저축 first, then by label) — rows of the 납입 section.
+export function savingItems(records) {
+  const seen = new Map();
+  for (const r of records) if (r.kind === 'saving' || r.kind === 'investment') { const type = r.kind === 'saving' ? '저축' : '투자'; seen.set(`${type}\u0000${r.label}`, [String(r.label || ''), type]); }
+  const list = [...seen.values()].sort((a, b) => (a[1] === b[1] ? 0 : a[1] === '저축' ? -1 : 1) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return list.length ? list : [['(항목 없음)', '저축']];
+}
 export function assetRows({ records }) {
   const accounts = assetAccounts(records), H = 4, first = 5, n = accounts.length, totalRow = first + n, rows = [];
   rows[0] = [T('자산 현황', TITLE)];
@@ -180,37 +201,130 @@ export function assetRows({ records }) {
   rows.push([T('총자산', { ...LBL, bg: COLORS.total }), ...[...'BCDEFGHIJKLMN'].map(c => F(`SUM(${c}${cFirst}:${c}${cTotal - 1})`, TOT)), F(`IF(N${cTotal}=0,"",1)`, TOTP), F(`SUM(P${cFirst}:P${cTotal - 1})`, TOTP)]);
   rows.push([T('전월대비 증감', LBL), F('""', AUTO), ...[...'CDEFGHIJKLM'].map((c, i) => F(`IF(OR(${c}${cTotal}=0,${col(i + 1)}${cTotal}=0),"",${c}${cTotal}-${col(i + 1)}${cTotal})`, AUTO))]);
   rows.push([T('연말목표 달성률', LBL), ...[...'BCDEFGHIJKLM'].map(c => F(`IF('${SUMMARY}'!$B$17=0,"",${c}${cTotal}/'${SUMMARY}'!$B$17)`, PCT)), F(`IF('${SUMMARY}'!$B$17=0,"",N${cTotal}/'${SUMMARY}'!$B$17)`, TOTP)]);
-  return { rows, accounts, first, totalRow, cHead, cFirst, cTotal, cDelta, cGoal };
+  rows.push([]);
+  // 저축·투자 납입: the hidden 저축·투자 raw tab, pivoted item × month (항목 | 종류 | C..N months | O 연간합계) + totals + 이자·손익.
+  const items = savingItems(records), sTitle = rows.length + 1, sHead = sTitle + 1, sFirst = sHead + 1, sTotal = sFirst + items.length, sGain = sTotal + 1;
+  const SV = '저축·투자';
+  rows.push([T('저축·투자 납입', TITLE), E, T('숨겨진 저축·투자 탭의 납입액을 항목·월별로 모은 표예요')]);
+  rows.push([T('항목', HDR), T('종류', HDR), ...monthHeader(), T('연간합계', HDR)]);
+  items.forEach(([label, type], k) => {
+    const r = sFirst + k;
+    rows.push([T(label, LBL), T(type), ...MONTHS.map((_, i) => F(`SUMIFS(${rng(SV, 'contrib')},${rng(SV, 'month')},${monthKey(col(i + 2), sHead)},${rng(SV, 'item')},$A${r},${rng(SV, 'type')},$B${r})`, AUTO)), F(`SUM(C${r}:N${r})`, TOT)]);
+  });
+  rows.push([T('납입 합계', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), ...[...'CDEFGHIJKLMNO'].map(c => F(`SUM(${c}${sFirst}:${c}${sTotal - 1})`, TOT))]);
+  rows.push([T(GAIN_HEADER, LBL), T(''), ...MONTHS.map((_, i) => F(`SUMIFS(${rng(SV, 'gain')},${rng(SV, 'month')},${monthKey(col(i + 2), sHead)})`, AUTO)), F(`SUM(C${sGain}:N${sGain})`, TOT)]);
+  return { rows, accounts, items, first, totalRow, cHead, cFirst, cTotal, cDelta, cGoal, sHead, sFirst, sTotal, sGain };
 }
 function assetRequests(id, ctx) {
-  const { rows, first, totalRow, cHead, cFirst, cTotal, cGoal } = assetRows(ctx);
+  const { rows, first, totalRow, cHead, cFirst, cTotal, cGoal, sHead, sGain } = assetRows(ctx);
   return [updateCells(id, rows), freeze(id, 4, 2), ...widths(id, [[0, 1, 150], [1, 14, 90], [14, 16, 100]]),
-    borders(grid(id, 3, totalRow, 0, 15)), borders(grid(id, cHead - 1, cGoal, 0, 16)),
+    borders(grid(id, 3, totalRow, 0, 15)), borders(grid(id, cHead - 1, cGoal, 0, 16)), borders(grid(id, sHead - 1, sGain, 0, 15)),
     redWhen(grid(id, cTotal, cTotal + 1, 1, 13), `=AND(ISNUMBER(B${cTotal + 1}),B${cTotal + 1}<0)`),
+    redWhen(grid(id, sGain - 1, sGain, 2, 15), `=AND(ISNUMBER(C${sGain}),C${sGain}<0)`),
     chart(id, '자산 구성 (최근)', { pieChart: { legendPosition: 'RIGHT_LEGEND', pieHole: 0.5, domain: src(grid(id, cFirst - 1, cTotal - 1, 0, 1)), series: src(grid(id, cFirst - 1, cTotal - 1, 13, 14)) } }, 3, 17, 420, 300),
     chart(id, '월별 자산 구성', basic('COLUMN', grid(id, cHead - 1, cHead, 0, 13), ASSET_CATS.map((_, k) => ({ range: grid(id, cFirst - 1 + k, cFirst + k, 0, 13) })), { stackedType: 'STACKED' }), 3 + 16, 17)];
 }
 
+// --- 여행요약 ----------------------------------------------------------------------------------------
+// header 4: 여행 | 출발일 | 예산 | 총 지출 | 내 지출 | 건수 · one row per trip (latest first) · 합계 row ·
+// 여행별 카테고리 block: 조회 여행 (input, default = latest trip) → 카테고리 | 금액 | 비중 rows + 합계.
+// Trips: [label, date] newest first, one row per distinct label (the raw tab keys costs by the trip label).
+export function tripList(records) {
+  const trips = records.filter(r => r.kind === 'trip').map(r => [String(r.label || ''), String(r.date || '')]).sort((a, b) => (a[1] > b[1] ? -1 : a[1] < b[1] ? 1 : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const seen = new Set(), out = [];
+  for (const t of trips) if (!seen.has(t[0])) { seen.add(t[0]); out.push(t); }
+  return out;
+}
+export const latestTrip = records => tripList(records)[0]?.[0] || '';
+export function tripCategories(records) {
+  const sum = new Map();
+  for (const r of records) if (r.kind === 'tripCost' && String(r.category || '').trim()) sum.set(String(r.category), (sum.get(String(r.category)) || 0) + (Number(r.amount) || 0));
+  const cats = [...sum].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0]);
+  return cats.length ? cats : ['기타'];
+}
+export function tripRows({ records }) {
+  const trips = tripList(records), cats = tripCategories(records), first = 5, totalRow = first + Math.max(trips.length, 1), rows = [], TR = '여행';
+  const spend = (extra = '') => `SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}"${extra})`;
+  rows[0] = [T('여행 요약', TITLE), E, T('여행 탭의 비용 행을 여행별로 모은 표예요 (여행 예산 행은 지출에서 제외)')];
+  rows[1] = []; rows[2] = [];
+  rows[3] = ['여행', '출발일', '예산', '총 지출', '내 지출', '건수'].map(h => T(h, HDR));
+  (trips.length ? trips : [['(여행 없음)', '']]).forEach(([label, date], k) => {
+    const r = first + k, at = s => s.replaceAll('{r}', r);
+    rows.push([T(label, LBL), T(date), F(at(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"${BUDGET_ITEM}")`), AUTO), F(at(spend()), AUTO),
+      F(at(`${spend(`,${rng(TR, 'payer')},"나"`)}+${spend(`,${rng(TR, 'payer')},""`)}`), AUTO), F(at(`COUNTIFS(${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}")`), { bg: COLORS.auto })]);
+  });
+  rows.push([T('합계', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), ...[...'CDE'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT)), F(`SUM(F${first}:F${totalRow - 1})`, { bg: COLORS.total, bold: true })]);
+  rows.push([]);
+  const bTitle = rows.length + 1, bSel = bTitle + 1, bHead = bSel + 1, bFirst = bHead + 1, bTotal = bFirst + cats.length;
+  rows.push([T('여행별 카테고리', TITLE)]);
+  rows.push([T('조회 여행', LBL), T(latestTrip(records), { bg: COLORS.input, bold: true })]);
+  rows.push(['카테고리', '금액', '비중'].map(h => T(h, HDR)));
+  cats.forEach((cat, k) => {
+    const r = bFirst + k;
+    rows.push([T(cat, LBL), F(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$B$${bSel},${rng(TR, 'cat')},$A${r},${rng(TR, 'item')},"<>${BUDGET_ITEM}")`, AUTO), F(`IF(B$${bTotal}=0,"",B${r}/B$${bTotal})`, PCT)]);
+  });
+  rows.push([T('합계', { ...LBL, bg: COLORS.total }), F(`SUM(B${bFirst}:B${bTotal - 1})`, TOT), F(`IF(B${bTotal}=0,"",1)`, TOTP)]);
+  return { rows, trips, cats, first, totalRow, bSel, bHead, bFirst, bTotal };
+}
+function tripRequests(id, ctx) {
+  const { rows, first, totalRow, bHead, bTotal } = tripRows(ctx);
+  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 160], [1, 2, 100], [2, 6, 100]]),
+    borders(grid(id, 3, totalRow, 0, 6)), borders(grid(id, bHead - 1, bTotal, 0, 3)),
+    chart(id, '여행별 총 지출', basic('BAR', grid(id, first - 2, totalRow - 1, 0, 1), [{ range: grid(id, first - 2, totalRow - 1, 3, 4) }]), 3, 7, 520, Math.max(260, 60 + 28 * (totalRow - first)))];
+}
+
 // --- raw tabs: header style, frozen header, number formats, auto widths, basic filter ------------------
 const RAW_AMOUNT_COLS = { 지출: [4], 수입: [3], 예산: [2], 자산: [3], '저축·투자': [3, 4], 여행: [5], 설정: [] };
-export function rawTabRequests(title, sheetId, columns) {
+// Default filter criterion per raw tab so it opens on the current month (지출/수입 날짜 starts with "YYYY-MM", 예산 월 =
+// "YYYY-MM") or on the latest trip (여행). The user changes the month/trip in the column's filter dropdown; auto-sync only
+// touches values (values:batchClear / values:batchUpdate), so the filter survives until the next full export resets it.
+export function rawFilterSpecs(title, { month = '', trip = '' } = {}) {
+  const spec = (columnIndex, type, v) => [{ columnIndex, filterCriteria: { condition: { type, values: [{ userEnteredValue: v }] } } }];
+  if ((title === '지출' || title === '수입') && month) return spec(0, 'TEXT_STARTS_WITH', month);
+  if (title === '예산' && month) return spec(0, 'TEXT_EQ', month);
+  if (title === '여행' && trip) return spec(0, 'TEXT_EQ', trip);
+  return [];
+}
+export function rawTabRequests(title, sheetId, columns, defaults = {}) {
   const reqs = [freeze(sheetId, 1, 0),
     { repeatCell: { range: grid(sheetId, 0, 1, 0, columns), cell: { userEnteredFormat: { backgroundColor: rgb(COLORS.header), textFormat: { bold: true } } }, fields: 'userEnteredFormat(backgroundColor,textFormat)' } }];
   for (const c of RAW_AMOUNT_COLS[title] || []) reqs.push({ repeatCell: { range: grid(sheetId, 1, 5000, c, c + 1), cell: { userEnteredFormat: { numberFormat: FMT.money } }, fields: 'userEnteredFormat.numberFormat' } });
-  reqs.push({ setBasicFilter: { filter: { range: grid(sheetId, 0, 5000, 0, columns) } } });
+  const filterSpecs = rawFilterSpecs(title, defaults);
+  reqs.push({ setBasicFilter: { filter: { range: grid(sheetId, 0, 5000, 0, columns), ...(filterSpecs.length ? { filterSpecs } : {}) } } });
   reqs.push({ autoResizeDimensions: { dimensions: { sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: columns } } });
+  if (HIDDEN_TITLES.includes(title)) reqs.push({ updateSheetProperties: { properties: { sheetId, hidden: true }, fields: 'hidden' } });
+  return reqs;
+}
+// Tab order requests. The API applies `index` with "before the move" positions, so we simulate the list after the
+// delete/add requests and move one sheet at a time from the front: at step k every sheet before k is already in
+// place, so the sheet to put at k sits at j ≥ k and `index: k` lands it there. Unknown (user-made) tabs stay after ours.
+export function orderRequests(sheets, ids) {
+  const order = [...COMPUTED_TITLES.map(t => ({ title: t, sheetId: ids[t] })), ...sheets.filter(s => !COMPUTED_TITLES.includes(s.title))];
+  const rank = s => { const i = COMPUTED_TITLES.indexOf(s.title); if (i >= 0) return i; const j = RAW_ORDER.indexOf(s.title); return j >= 0 ? COMPUTED_TITLES.length + j : 99; };
+  const target = [...order].sort((a, b) => rank(a) - rank(b) || 0), reqs = [];
+  target.forEach((s, k) => {
+    const j = order.findIndex(x => x.sheetId === s.sheetId);
+    if (j === k) return;
+    order.splice(j, 1); order.splice(k, 0, s);
+    reqs.push({ updateSheetProperties: { properties: { sheetId: s.sheetId, index: k }, fields: 'index' } });
+  });
   return reqs;
 }
 
 // --- entry point --------------------------------------------------------------------------------------
 // sheets: [{title, sheetId}] from the spreadsheet metadata; rawColumns: {title → header length}.
-// Deletes existing computed tabs, recreates them at index 0..2 with fixed ids, fills + styles them, styles raw tabs.
+// Deletes existing computed tabs, recreates them at index 0..3 with fixed ids, fills + styles them, styles raw tabs
+// (current-month / latest-trip filters, hidden 자산·저축·투자), then puts the tabs in RAW_ORDER.
 export function layoutRequests({ sheets, records, rawColumns, now = new Date() }) {
-  const year = now.getFullYear(), month = now.getMonth() + 1, ctx = { records, year, month };
+  const ym = seoulMonth(now), year = Number(ym.slice(0, 4)), month = Number(ym.slice(5, 7)), ctx = { records, year, month };
   const reqs = [], ids = computedIds(sheets);
   for (const s of sheets) if (COMPUTED_TITLES.includes(s.title)) reqs.push({ deleteSheet: { sheetId: s.sheetId } });
-  COMPUTED_TITLES.forEach((title, i) => reqs.push({ addSheet: { properties: { sheetId: ids[title], title, index: i, tabColor: rgb(COLORS.mint), gridProperties: { rowCount: title === VARIABLE ? 120 : 60, columnCount: 30 } } } }));
-  reqs.push(...summaryRequests(ids[SUMMARY], ctx), ...assetRequests(ids[ASSETS], ctx), ...variableRequests(ids[VARIABLE], ctx));
-  for (const s of sheets) if (rawColumns[s.title] && !COMPUTED_TITLES.includes(s.title)) reqs.push(...rawTabRequests(s.title, s.sheetId, rawColumns[s.title]));
+  const body = { [SUMMARY]: summaryRequests(ids[SUMMARY], ctx), [ASSETS]: assetRequests(ids[ASSETS], ctx), [VARIABLE]: variableRequests(ids[VARIABLE], ctx), [TRIPS]: tripRequests(ids[TRIPS], ctx) };
+  const rowCount = title => Math.max(60, (body[title][0].updateCells.rows.length) + 20);
+  COMPUTED_TITLES.forEach((title, i) => reqs.push({ addSheet: { properties: { sheetId: ids[title], title, index: i, tabColor: rgb(COLORS.mint), gridProperties: { rowCount: rowCount(title), columnCount: 30 } } } }));
+  for (const title of COMPUTED_TITLES) reqs.push(...body[title]);
+  const defaults = { month: ym, trip: latestTrip(records) };
+  for (const s of sheets) if (rawColumns[s.title] && !COMPUTED_TITLES.includes(s.title)) reqs.push(...rawTabRequests(s.title, s.sheetId, rawColumns[s.title], defaults));
+  reqs.push(...orderRequests(sheets, ids));
   return reqs;
 }
