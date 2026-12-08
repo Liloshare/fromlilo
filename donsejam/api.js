@@ -11,7 +11,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 
 const impl = createApi(supabase);
 
-export const { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session,
+export const { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, updateNickname, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session,
   // Shared trips (supabase/sharing.sql): invite link / join / member list.
   currentUserId, createInvite, revokeInvite, acceptInvite, tripMembers, removeMember, leaveTrip } = impl;
 

@@ -42,7 +42,7 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName}) {
+  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,costDraft={},today=''}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => btn('new','＋ '+label,'text',kind);
     const autoTag = r => r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
@@ -54,7 +54,6 @@
     const nameOf = typeof payerName==='function'?payerName:(p=>p);
     const payerTag = r => isMine(r,me)?'':`<em class="payer-tag" title="지출자">${esc(nameOf(payerKey(r)))}</em>`;
     const list = (rows,render) => rows.length ? rows.map(render).join('') : empty('아직 등록한 항목이 없어요.');
-    const selectMonth = `<label>조회 월<input id="ledger-month" type="month" value="${esc(month)}"></label>`;
     const stat = (label,value,cls='') => `<div class="stat-card ${cls}"><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
     const cards = html => `<div class="stat-cards">${html}</div>`;
     const headSum = (label,value) => `<div class="list-sum"><small>${label}</small><strong>${esc(value)}</strong></div>`;
@@ -68,7 +67,7 @@
     if (page==='settings') {
       // Templates live here (not on Home); Home only offers a compact picker that prefills the inline entry row.
       const group=(target,title)=>`<div class="sub-head"><h3 class="sub">${title}</h3>${btn('template-new','＋ 추가','text',target)}</div>`+list(of('template').filter(r=>r.target===target),r=>editRow(r,`${r.label} · ${r.category}`,money(r.amount)));
-      const templates=panel('자주 쓰는 내역(템플릿)',`<p class="muted">홈의 <b>템플릿</b> 버튼으로 불러오면 빠른 입력란에 내역·금액이 채워져요.</p>`+group('expense','지출')+group('income','수입'));
+      const templates=panel('자주 쓰는 내역(템플릿)',group('expense','지출')+group('income','수입'));
       // Recurring item lists (the spreadsheet's fixed list): kind='fixedItem' / kind='recurringItem'. app.js posts one row per active item
       // into every current/future month; editing here changes future months only. Inline inputs + one 저장; 중지/재개 and ✕ act at once.
       const num=(name,v,label,attrs='')=>`<input name="${name}" type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" value="${esc(v??'')}" aria-label="${label}" placeholder="${label}" ${attrs}>`;
@@ -77,54 +76,77 @@
       const fixedRow=(r={})=>`<div class="item-row${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}>${txt('label',r.label,'항목',100)}${txt('category',r.category,'분류',80)}${num('amount',r.amount,'금액')}${num('day',r.day,'결제일','min="1" max="31"')}${state(r)}</div>`;
       const recRow=(r={})=>`<div class="item-row rec${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}><select name="target" aria-label="종류"><option value="saving" ${r.target!=='investment'?'selected':''}>저축</option><option value="investment" ${r.target==='investment'?'selected':''}>투자</option></select>${txt('label',r.label,'항목',100)}${num('contribution',r.contribution,'월 납입액')}${state(r)}</div>`;
       const fixedItems=of('fixedItem'), recItems=of('recurringItem');
-      const itemsPanel=panel('고정지출 항목',`<p class="muted">대출금·통신비·보험처럼 매달 나가는 항목이에요. 이번 달부터 매달 자동으로 한 줄씩 추가되고, 홈에서 그달 금액만 바꿀 수 있어요. 여기서 바꾼 금액은 다음 달부터 적용돼요.</p><form id="ledger-items"><div class="item-head"><span>항목</span><span>분류</span><span>금액</span><span>결제일</span></div>${fixedItems.length?fixedItems.map(fixedRow).join(''):empty('아직 고정지출 항목이 없어요. 아래 줄에 첫 항목을 적어 주세요.')}${fixedRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
-      const recurringPanel=panel('저축·투자 월 납입 항목',`<p class="muted">매달 넣는 적금·투자 금액이에요. 저축 화면의 현재 달 이후에 자동으로 추가돼요(이자·손익은 0으로 시작).</p><form id="ledger-recurring">${recItems.length?recItems.map(recRow).join(''):empty('아직 월 납입 항목이 없어요.')}${recRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+      const itemsPanel=panel(`고정지출 항목 · 월 ${money(total(fixedItems.filter(r=>r.active!==false)))}`,`<form id="ledger-items"><div class="item-head"><span>항목</span><span>분류</span><span>금액</span><span>결제일</span></div>${fixedItems.length?fixedItems.map(fixedRow).join(''):empty('아직 고정지출 항목이 없어요. 아래 줄에 첫 항목을 적어 주세요.')}${fixedRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+      const recurringPanel=panel(`저축·투자 월 납입 항목 · 월 ${money(total(recItems.filter(r=>r.active!==false),'contribution'))}`,`<form id="ledger-recurring">${recItems.length?recItems.map(recRow).join(''):empty('아직 월 납입 항목이 없어요.')}${recRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
       // Category icons: every category seen in expense/travel/budget/template (expense kind) and income records, with its current emoji editable.
       const ko=(a,b)=>a.localeCompare(b,'ko');
       const expCats=[...new Set([...of('expense'),...of('tripCost'),...of('budget'),...of('template').filter(r=>r.target!=='income')].map(r=>r.category).filter(Boolean))].sort(ko);
       const incCats=[...new Set([...of('income'),...of('template').filter(r=>r.target==='income')].map(r=>r.category).filter(Boolean))].filter(c=>!expCats.includes(c)).sort(ko);
       const iconRow=(c,kind)=>`<div class="brow icon-row" data-cat="${esc(c)}" data-kind="${kind}"><span class="row-icon" aria-hidden="true">${esc(emoji(c,kind))}</span><b>${esc(c)}</b><input type="text" maxlength="8" value="${esc(emoji(c,kind))}" aria-label="${esc(c)} 아이콘" autocomplete="off"></div>`;
       const iconRows=[...expCats.map(c=>iconRow(c,'expense')),...incCats.map(c=>iconRow(c,'income'))];
-      const icons=panel('카테고리 아이콘',iconRows.length?`<details class="more icons"><summary>아이콘 바꾸기 · ${iconRows.length}개 카테고리</summary><form id="ledger-icons"><p class="muted">카테고리 이름으로 아이콘을 자동으로 고르고, 여기서 바꾼 이모지가 우선 적용돼요. 비우면 기본 아이콘으로 돌아가요.</p><div id="icon-rows">${iconRows.join('')}</div><p class="error" role="alert"></p><button class="primary">저장</button></form></details>`:empty('지출이나 수입을 기록하면 카테고리별 아이콘을 바꿀 수 있어요.'));
+      const icons=panel('카테고리 아이콘',iconRows.length?`<details class="more icons"><summary>아이콘 바꾸기 · ${iconRows.length}개 카테고리</summary><form id="ledger-icons"><div id="icon-rows">${iconRows.join('')}</div><p class="error" role="alert"></p><button class="primary">저장</button></form></details>`:empty('지출이나 수입을 기록하면 카테고리별 아이콘을 바꿀 수 있어요.'));
       // Google Sheets link panel comes from sheets.js (renders from records alone, so it works even when Google is unreachable).
       let sheetsPanel='';try{sheetsPanel=typeof sheets?.panel==='function'?sheets.panel({records,esc,btn,panel,empty}):'';}catch(e){sheetsPanel=panel('구글 시트 연동',empty('구글 시트 연동 화면을 불러오지 못했어요.'));}
       // Account panel: 탈퇴 wipes every record then signs out (app.js 'delete-account', double confirm); legal pages linked at the very bottom.
-      const account=panel('계정',`<p class="muted">기록은 Supabase(AWS 서울 리전)에 본인만 접근 가능한 행 단위 보안(RLS)으로 저장돼요. 탈퇴하면 가계부 기록 ${records.length}건이 모두 즉시 삭제되고 로그아웃돼요.</p>${btn('delete-account','탈퇴(계정·데이터 삭제)','danger')}<p class="legal-links"><a href="./privacy.html">개인정보처리방침</a> · <a href="./terms.html">이용약관</a></p>`);
-      return itemsPanel+recurringPanel+templates+panel('월별 카테고리 예산',selectMonth+list(of('budget').filter(r=>r.month===month),r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
+      // Account panel: the ONLY place the email is shown; nickname (what trip members see) is edited inline here; 탈퇴 wipes every record then signs out.
+      const account=panel('계정',`<div class="meta-line account-meta"><span class="account-email">${esc(email)}</span> · 기록 ${records.length}건</div><form id="ledger-nick-inline" class="nick-row"><label>닉네임<input name="nickname" type="text" required minlength="2" maxlength="12" autocomplete="nickname" value="${esc(nickname)}" placeholder="2~12자"></label><button class="primary">저장</button><p class="error" role="alert"></p></form><p class="account-foot">${btn('delete-account','탈퇴(계정·데이터 삭제)','danger')}<span class="legal-links"><a href="./privacy.html">개인정보처리방침</a> · <a href="./terms.html">이용약관</a></span></p>`);
+      const monthBudgets=of('budget').filter(r=>r.month===month);
+      return itemsPanel+recurringPanel+templates+panel(`${Number(month.slice(5))}월 카테고리 예산 · ${money(total(monthBudgets))}`,list(monthBudgets,r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
     }
     if (page==='travel') {
+      // Layout: tab strip (trips by date desc · 전체 · ＋) → ONE header line per trip (✈︎ name · date · 👥 N명 + icon tools) → compact
+      // stats card (totals line · category chips · 사용자별 chips) → 비용 내역 with an inline add row. Members live in a popover behind 👥.
       const trips=of('trip').sort((a,b)=>String(b.date).localeCompare(String(a.date)) || Number(b.id)-Number(a.id));
-      const current=trips.find(r=>String(r.id)===tripId)||trips[0];
-      if(!current)return panel('여행 목록',empty('첫 여행의 날짜와 예산을 등록해 주세요.'),add('trip','여행 추가'));
-      const costsByTrip = new Map(trips.map(t=>[String(t.id),[]]));
+      const isAll=tripId==='all', current=isAll?null:(trips.find(r=>String(r.id)===tripId)||trips[0]);
+      const tab=t=>`<button type="button" class="ttab" role="tab" data-ledger="trip-tab" data-value="${esc(t.id)}" aria-pressed="${t===current}">${sharedTrip(t,members)?'<i class="tt-shared" aria-label="공유 여행">👥</i>':''}${esc(t.label)}</button>`;
+      const strip=`<div class="trip-strip"><div class="trip-tabs" role="tablist" aria-label="여행 선택">${trips.map(tab).join('')}${trips.length?`<button type="button" class="ttab" role="tab" data-ledger="trip-tab" data-value="all" aria-pressed="${isAll}">전체</button>`:''}</div><button type="button" class="tadd${tripAddOpen?' on':''}" data-ledger="trip-add" data-value="" aria-label="여행 추가" aria-expanded="${tripAddOpen}">＋</button></div>`;
+      const addForm=(tripAddOpen||!trips.length)?`<form id="ledger-trip-add" class="quick trip-add" aria-label="여행 추가"><input name="label" type="text" required maxlength="100" placeholder="여행 이름" aria-label="여행 이름" autocomplete="off"><input name="date" type="date" required value="${esc(today)}" aria-label="출발일"><input name="budget" type="number" min="0" step="1" max="9007199254740991" inputmode="numeric" placeholder="예산(선택)" aria-label="여행 예산" value="0"><button class="primary add" aria-label="추가">＋</button><p class="error" role="alert"></p></form>`:'';
+      const costsByTrip=new Map(trips.map(t=>[String(t.id),[]]));
       for(const cost of of('tripCost')) costsByTrip.get(String(cost.tripId))?.push(cost);
-      const costs=costsByTrip.get(String(current.id)), all=[...costsByTrip.values()].flat();
-      // Header: 총 지출 (every row) + 내 지출 (payer '나' or missing); budget rows only when a budget was actually set (> 0).
-      const summary=(budget,rows,extra='')=>{const actual=total(rows), own=total(mine(rows,me));
-        const base=stat('총 지출',money(actual))+stat('내 지출',money(own));
-        return budget>0
-          ? cards(base+stat('예산',money(budget))+stat('예산 − 총 지출',money(budget-actual),budget-actual<0?'neg':'')+extra)+bar(100*actual/budget,'예산 사용률 ')+`<p class="muted">예산 사용률 ${percent(actual,budget)}</p>`
-          : cards(base+extra);};
-      // Shared trips (여행 초대하기): 👥 in the chooser; owner-only 초대하기 / 여행 수정; members see 나가기. The server (RLS) enforces
-      // all of it — these are only the visible controls. Member chips come from app.js's tripMembers() cache (owner first).
+      const all=[...costsByTrip.values()].flat();
+      const line=(parts)=>`<div class="trip-line">${parts.filter(Boolean).join(' · ')}</div>`;
+      const kv=(k,v,cls='')=>`<span>${k} <b class="${cls}">${v}</b></span>`;
+      if(!trips.length) return strip+`<section class="panel trip-empty">${addForm}${empty('첫 여행을 추가해 주세요.')}</section>`;
+      if(isAll){
+        // 전체: totals over every trip, category chips across all trips, per-trip compact list (name · date · total · my), date desc.
+        const picked=pick('travel:all',all), shown=picked.rows;
+        const rowsHtml=trips.map(t=>{const rows=shown.filter(c=>String(c.tripId)===String(t.id));return `<div class="trow" data-trip="${esc(t.id)}"><b>${sharedTrip(t,members)?'👥 ':''}${esc(t.label)}</b><small>${esc(t.date)}</small><strong>${money(total(rows))}</strong><small class="trow-my">내 ${money(total(mine(rows,me)))}</small></div>`;}).join('');
+        return strip+addForm+`<section class="panel trip-all"><div class="panel-head"><h2>전체 여행 · ${trips.length}건</h2></div>${line([kv('총 지출',money(total(shown))),kv('내 지출',money(total(mine(shown,me)))),`<span>${all.length}건</span>`])}${picked.bar}<div class="trows">${rowsHtml}</div></section>`;
+      }
+      const costs=costsByTrip.get(String(current.id));
       const shared=sharedTrip(current,members), owner=!current.shared, memb=members?.get(String(current.id))||[];
-      const chooser=`<label>여행 선택<select id="trip-choice">${trips.map(t=>`<option value="${esc(t.id)}" ${t===current?'selected':''}>${sharedTrip(t,members)?'👥 ':''}${esc(t.label)} · ${esc(t.date)}</option>`).join('')}</select></label>`;
-      const chip=m=>`<span class="mchip${m.member===me?' me':''}"><span>${esc(m.member===me?ME:m.displayName||'멤버')}</span>${m.isOwner?'<i class="owner-badge">소유자</i>':''}${owner&&!m.isOwner?btn('member-remove','✕','icon',m.member):''}</span>`;
-      const memberRow=shared||memb.length>1?`<div class="members" aria-label="여행 멤버">${memb.map(chip).join('')}${!owner?btn('leave','나가기','text',current.id):''}</div>`:'';
-      const tripHead=`<div class="trip-meta"><small>${esc(current.date)}${shared?' · 👥 공유 여행':''}</small><b>${esc(current.label)}</b></div>`+memberRow;
-      const tripTools=(owner?btn('invite','초대하기','text',current.id)+btn('edit','여행 수정','text',current.id):'');
-      // Payer pills (전체 / 나 / others) only when someone other than me paid; category cards are built from the payer-filtered rows (AND).
-      const payers=costs.some(r=>!isMine(r,me))?pick('travel-payer:'+current.id,costs,{by:payerKey,pills:true,label:'지출자',labelOf:p=>nameOf(p)}):{bar:'',rows:costs,active:new Set()};
+      // Header line: ✈︎ name · date · 👥 N명 (shared only; tap = member popover). Tools: owner 수정 / 초대 / 삭제, member 나가기 — RLS enforces it.
+      const ICON={edit:'<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>',invite:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M18 8v6M15 11h6"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',leave:'<path d="M10 4H5v16h5M14 8l5 4-5 4M19 12H9"/>'};
+      const ibtn=(action,label,icon,value)=>`<button type="button" class="ibtn" data-ledger="${action}" data-value="${esc(value)}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
+      const tools=owner?ibtn('edit','여행 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','여행 삭제','del',current.id):ibtn('leave','나가기','leave',current.id);
+      const memBtn=shared?`<button type="button" class="mem-toggle" data-ledger="members-toggle" data-value="${esc(current.id)}" aria-expanded="${!!membersOpen}">👥 ${memb.length||'…'}명</button>`:'';
+      const head=`<div class="panel-head trip-head"><h2 class="trip-title"><i class="tt-plane" aria-hidden="true">✈︎</i><b>${esc(current.label)}</b><span class="tt-date">· ${esc(current.date)}</span>${memBtn?' · '+memBtn:''}</h2><div class="actions">${tools}</div></div>`;
+      // Member popover (chips with nicknames; owner ✕ per member, member 나가기) — never emails.
+      const chip=m=>`<span class="mchip${m.member===me?' me':''}"><span>${esc(m.displayName||'멤버')}</span>${m.isOwner?'<i class="owner-badge">소유자</i>':''}${owner&&!m.isOwner?btn('member-remove','✕','icon',m.member):''}</span>`;
+      const popover=shared&&membersOpen?`<div class="members" aria-label="여행 멤버">${memb.length?memb.map(chip).join(''):'<small class="muted">불러오는 중…</small>'}${!owner?btn('leave','나가기','text',current.id):''}</div>`:'';
+      // Stats: line 1 totals (budget only when > 0), line 2 category chips, line 3 사용자별 (shared trips, or a private trip where someone else paid).
+      const budget=Number(current.budget)||0, actual=total(costs), own=total(mine(costs,me));
+      const totals=line([kv('총 지출',money(actual)),kv('내 지출',money(own)),budget>0?kv('예산',money(budget)):'',budget>0?kv('잔액',money(budget-actual),budget-actual<0?'neg':''):'']);
+      const byPayer=shared||costs.some(r=>!isMine(r,me));
+      // Shared trips: payer values are member uids; a legacy free-text payer (set before sharing) counts for the row's writer.
+      const memberIds=new Set(memb.map(m=>m.member).concat(me?[me]:[]));
+      const sharedKey=r=>{const k=payerKey(r);return memberIds.has(k)?k:(r.shared?String(r.ownerId||''):me);};
+      const payers=byPayer?pick('travel-payer:'+current.id,costs,{by:shared?sharedKey:payerKey,pills:true,label:'사용자별',labelOf:p=>nameOf(p),ensure:shared?[...memb.map(m=>m.member),me].filter(Boolean):[]}):{bar:'',rows:costs,active:new Set()};
       const picked=pick('travel:'+current.id,payers.rows);
-      const shown=picked.rows, labels=[...[...payers.active].map(nameOf),...picked.active].map(esc).join(' · ')||'전체';
-      const listHead=costs.length?`<div class="list-sum"><small>${labels} · ${shown.length}건 · 내 지출 ${money(total(mine(shown,me)))}</small><strong>${money(total(shown))}</strong></div>`:'';
-      const anyBudget=trips.some(t=>Number(t.budget)>0);
-      const allActual=total(all);
-      const allStats=cards(stat('여행 수',trips.length+'건')+stat('총 지출',money(allActual))+stat('내 지출',money(total(mine(all,me))))+stat('여행당 평균 비용',money(Math.round(allActual/trips.length)))+(anyBudget?stat('예산',money(total(trips,'budget')))+stat('예산 − 총 지출',money(total(trips,'budget')-allActual),total(trips,'budget')-allActual<0?'neg':''):''));
-      return panel('여행 목록',chooser,add('trip','여행 추가'))
-        +panel('선택한 여행',tripHead+summary(Number(current.budget)||0,costs,stat('비용 건수',costs.length+'건')),tripTools)
-        +panel('비용 내역',listHead+payers.bar+picked.bar+list(shown,r=>txnRow(r,'expense',payerTag(r))),add('tripCost','비용 추가'))
-        +panel('전체 여행 통계',allStats+(all.length?`<h3 class="sub">카테고리별 비용</h3>`+ranked(grouped(all,'category'),allActual):''));
+      const shown=picked.rows, labels=[...[...payers.active].map(nameOf),...picked.active].map(esc).join(' · ');
+      const listHead=(payers.active.size||picked.active.size)?`<div class="list-sum"><small>${labels} · ${shown.length}건 · 내 지출 ${money(total(mine(shown,me)))}</small><strong>${money(total(shown))}</strong></div>`:'';
+      // Inline add row: 분류 · 내역 · 금액 (· 지출자 select of member nicknames on shared trips) · ＋. Draft survives re-renders (costDraft).
+      const cats=[...new Set(costs.map(r=>r.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+      const d=costDraft||{};
+      let payerSel='';
+      if(shared){const opts=[...memb.filter(m=>m.member===me),...memb.filter(m=>m.member!==me)].map(m=>[m.member,m.displayName||'멤버']);if(!opts.some(o=>o[0]===me))opts.unshift([me,nickname||'나']);
+        payerSel=`<select name="payer" class="payer-select" aria-label="지출자">${opts.map(([v,l])=>`<option value="${esc(v)}" ${(d.payer||me)===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;}
+      const costForm=`<form id="ledger-cost" class="quick cost${shared?' shared':''}" aria-label="비용 추가"><input name="category" list="cost-cats" required maxlength="80" placeholder="분류" aria-label="카테고리" autocomplete="off" value="${esc(d.category||'')}"><datalist id="cost-cats">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist><input name="label" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(d.label||'')}"><input name="amount" type="number" required min="1" step="1" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(d.amount||'')}">${payerSel}<button class="primary add" aria-label="추가">＋</button><p class="error" role="alert"></p></form>`;
+      // Rows: emoji · label · (payer nickname, muted) · category pill · amount. Shared trips name every payer; private ones only non-나 payers.
+      const tag=r=>(shared||!isMine(r,me))?`<em class="payer-tag" title="지출자">${esc(nameOf(payerKey(r)))}</em>`:'';
+      return strip+addForm
+        +`<section class="panel trip">${head}${popover}${totals}${picked.bar}${payers.bar}</section>`
+        +`<section class="panel trip-costs"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2></div>${listHead}${costForm}${list(shown,r=>txnRow(r,'expense',tag(r)))}</section>`;
     }
     if (page==='stats') {
       const [y] = month.split('-').map(Number);
@@ -145,8 +167,7 @@
       ];
       // Presentation: 4 big-number cards + rate badges on top; every 월별요약 metric (with 연간합계/월평균) in a collapsible detail list.
       const heroCards=cards(stat('수입',money(current.income))+stat('총지출',money(current.totalExpense))+stat('저축·투자',money(current.saveInvest))+stat('순현금흐름',money(current.net),current.net<0?'neg':'pos'));
-      const badge=(label,value)=>`<span class="badge">${esc(label)} <b>${esc(value)}</b></span>`;
-      const badges=`<div class="badges">${badge('저축률',percent(current.saveInvest,current.income))}${badge('지출률',percent(current.totalExpense,current.income))}${badge('총자산',money(current.assetTotal))}</div>`;
+      const badges=`<div class="meta-line">저축률 <b>${percent(current.saveInvest,current.income)}</b> · 지출률 <b>${percent(current.totalExpense,current.income)}</b> · 총자산 <b>${money(current.assetTotal)}</b></div>`;
       const detailRows=summaryDefs.map(d=>d.rate
         ?`<div class="metric-row"><span>${esc(d.label)}</span><div><strong>${percent(current[d.rate[0]],current[d.rate[1]])}</strong><small>연간 ${percent(annual(d.rate[0]),annual(d.rate[1]))} · 월평균 —</small></div></div>`
         :`<div class="metric-row"><span>${esc(d.label)}</span><div><strong>${money(current[d.key])}</strong><small>연간 ${money(annual(d.key))} · 월평균 ${money(Math.round(avg(d.key)))}</small></div></div>`
@@ -161,9 +182,8 @@
       // 연말목표자산 vs 현재총자산 (목표/달성률 settings live on this page since there's no dedicated goal sheet in-app).
       const goal=goals.filter(g=>String(g.year)===String(y)).slice(-1)[0];
       const goalAmt=goal?Number(goal.amount)||0:0;
-      const goalBody=goalAmt
-        ?`<div class="goal-head"><strong>${percent(current.assetTotal,goalAmt)}</strong><small>${y}년 연말목표 달성률</small></div>`+bar(Math.max(0,Math.min(100,100*current.assetTotal/goalAmt)),'달성률 ')+cards(stat('연말목표자산',money(goalAmt))+stat('현재총자산',money(current.assetTotal))+stat('목표까지 남은 금액',money(goalAmt-current.assetTotal)))
-        :empty('연말 목표자산을 설정하면 달성률을 볼 수 있어요.');
+      const goalLine=goalAmt?` · ${y}년 목표 <b>${money(goalAmt)}</b> · 달성률 <b>${percent(current.assetTotal,goalAmt)}</b> · 남은 금액 <b>${money(goalAmt-current.assetTotal)}</b>`:'';
+      const goalBar=goalAmt?bar(Math.max(0,Math.min(100,100*current.assetTotal/goalAmt)),'달성률 '):'';
       // 자산 구성 요약: 4 fixed categories (현금/저축/연금/투자), current% vs target%, target amount gap, MoM change.
       const priorAssets=assets.filter(r=>r.month===prev);
       const hasChange=current.monAssets.length&&priorAssets.length;
@@ -179,9 +199,9 @@
         const tp=targetPct(cat);
         const tgtAmt=tp!=null&&goalAmt?Math.round(goalAmt*tp/100):null;
         const gap=tgtAmt!=null?amt-tgtAmt:null;
-        return `<div class="comp-row"><i class="dot ${colorOf(i)}"></i><div class="comp-body"><div class="comp-top"><b>${esc(cat)}</b><strong>${money(amt)}</strong></div><div class="comp-sub"><span class="pcts"><span class="pct">현재 ${curPct}</span><span class="pct tgt">목표 ${tp!=null?tp+'%':'—'}</span></span><small>${tgtAmt!=null?`목표 ${money(tgtAmt)} · ${gap>=0?'+':''}${money(gap)}`:'목표금액 —'}</small></div></div></div>`;
+        return `<div class="comp-row"><i class="dot ${colorOf(i)}"></i><b>${esc(cat)}</b><small>현재 ${curPct} · 목표 ${tp!=null?tp+'%':'—'}${tgtAmt!=null?` · ${gap>=0?'+':''}${money(gap)}`:''}</small><strong>${money(amt)}</strong></div>`;
       }).join('');
-      const compView=headSum(`총자산 · 전월 대비 ${esc(changeTxt)} · 연말목표달성률 ${goalAmt?percent(current.assetTotal,goalAmt):'—'}`,money(current.assetTotal))+stack+compRows;
+      const compView=`<div class="meta-line">전월 대비 <b>${esc(changeTxt)}</b>${goalLine}</div>`+goalBar+stack+compRows;
       const targetsList=list(ASSET_CATEGORIES.map(cat=>targets.filter(t=>t.category===cat).slice(-1)[0]).filter(Boolean),t=>editRow(t,t.category,t.percent+'%'));
       // 변동지출분석: per-category totals vs 설정 예산; 변동지출합계 shown in the header above the ranked list.
       const yearStr=String(y);
@@ -201,7 +221,7 @@
       const monthVariableTotal=total(monthVariable), monthBudgetTotal=total(monthBudgets);
       // Totals live in the header above the ranked list (no bottom 합계 row).
       const variableHead=headSum(`변동지출합계 · ${catSet.length}개 카테고리 · 연간 ${money(annualVariableTotal)} · 월평균 ${money(Math.round(annualVariableTotal/12))}`,money(monthVariableTotal))
-        +(monthBudgetTotal?`<div class="badges">${badge('월예산',money(monthBudgetTotal))}${badge('잔액',money(monthBudgetTotal-monthVariableTotal))}${badge('사용률',percent(monthVariableTotal,monthBudgetTotal))}</div>`:'');
+        +(monthBudgetTotal?`<div class="meta-line">월예산 <b>${money(monthBudgetTotal)}</b> · 잔액 <b>${money(monthBudgetTotal-monthVariableTotal)}</b> · 사용률 <b>${percent(monthVariableTotal,monthBudgetTotal)}</b></div>`:'');
       const variableView=catSet.length?variableHead+`<div class="rank">${catRows}</div>`:empty('변동지출이나 예산을 기록하면 분석을 볼 수 있어요.');
       // 일별 변동지출 히트맵: per-day variable spend for the selected year (dayTotals keyed "month-day").
       const dayTotals=new Map();
@@ -223,30 +243,43 @@
         }).join('');
         return `<tr><th>${mon}월</th>${cells}</tr>`;
       }).join('');
-      const heatmap=yearVariable.length?`<div class="table-wrap"><table class="heatmap"><thead>${heatHead}</thead><tbody>${heatBody}</tbody></table></div><p class="heat-legend">색이 짙을수록 그날의 변동지출이 많아요 (${yearStr}년, 최대 1일 지출 ${money(maxDay)}).</p>`:empty('변동지출을 날짜별로 기록하면 히트맵을 볼 수 있어요.');
-      return panel('이번 달 요약',selectMonth+heroCards+badges+details)
+      const heatmap=yearVariable.length?`<div class="table-wrap"><table class="heatmap"><thead>${heatHead}</thead><tbody>${heatBody}</tbody></table></div><p class="heat-legend">${yearStr}년 · 최대 1일 지출 ${money(maxDay)}</p>`:empty('변동지출을 날짜별로 기록하면 히트맵을 볼 수 있어요.');
+      // 자산: ONE panel — `자산 · 총자산`, meta line (전월 대비 · 연말 목표 · 달성률 · 남은 금액), bar, stack, one-line category rows,
+      // then the month's asset rows and the target shares as sub-sections (previously four stacked panels).
+      const subHead=(title,action)=>`<div class="sub-head"><h3 class="sub">${title}</h3>${action}</div>`;
+      const assetsPanel=panel(`자산 · ${money(current.assetTotal)}`,compView
+        +subHead(`${Number(month.slice(5))}월 말 자산 내역 · ${current.monAssets.length}건`,add('asset','자산 추가'))+list(current.monAssets,r=>editRow(r,`${r.category} · ${r.label}`,money(r.amount)))
+        +subHead('목표 구성비',add('assetTarget','구성비 추가'))+targetsList,
+        goal?btn('edit','목표 수정','text',goal.id):add('goal','연말 목표'));
+      return panel('이번 달 요약',heroCards+badges+details)
         +panel(`${y}년 월별 추이`,trend)
-        +panel('연말 목표 달성',goalBody,goal?btn('edit','목표 수정','text',goal.id):add('goal','목표 설정'))
-        +panel('자산 구성',compView)
-        +panel('목표 구성비 설정',targetsList,add('assetTarget','목표 구성비 추가'))
-        +panel('월말 자산 내역',list(current.monAssets,r=>editRow(r,`${r.category} · ${r.label}`,money(r.amount))),add('asset','자산 추가'))
+        +assetsPanel
         +panel('변동지출 카테고리',variableView)
         +panel('일별 변동지출 히트맵',heatmap);
     }
     if (page==='saving') {
-      let closing=0;
+      // Dense layout: a one-line page summary (합산 월말 잔액 · 이번달 납입) above two panels whose title carries the 월말 잔액 and whose
+      // meta line holds 이월 · 납입 · 이자/손익 — no 4-card grid, no card that only repeats a label. Rows: 항목 · 납입 / 이자.
+      let closing=0, paidAll=0;
       const sections=['saving','investment'].map(kind=>{
         const rows=of(kind),prior=rows.filter(r=>r.month<month),now=rows.filter(r=>r.month===month),opening=total(prior,'contribution')+total(prior,'gain');
-        const paid=total(now,'contribution'),gain=total(now,'gain'),end=opening+paid+gain; closing+=end;
-        // Summary header (월말 잔액 first) above the list; no bottom total row.
-        return panel(titles[kind],cards(stat('월말 잔액',money(end),'pos')+stat('이월 잔액',money(opening))+stat('이달 납입',money(paid))+stat(kind==='saving'?'이달 이자':'이달 투자 손익',money(gain),gain<0?'neg':''))+(now.length?headSum(`${esc(month)} 내역 · ${now.length}건 · 납입 / ${kind==='saving'?'이자':'손익'}`,money(paid+gain)):'')+list(now,r=>editRow(r,r.label,`${money(r.contribution)} / ${money(r.gain)}`)),add(kind,'내역 추가'));
+        const paid=total(now,'contribution'),gain=total(now,'gain'),end=opening+paid+gain; closing+=end; paidAll+=paid;
+        const meta=`<div class="meta-line">이월 <b>${money(opening)}</b> · 납입 <b>${money(paid)}</b> · ${kind==='saving'?'이자':'손익'} <b class="${gain<0?'neg':''}">${money(gain)}</b></div>`;
+        return panel(`${titles[kind]} · 월말 잔액 ${money(end)}`,meta+list(now,r=>editRow(r,r.label,`${money(r.contribution)} / ${money(r.gain)}`)),add(kind,'내역 추가'));
       });
-      return panel('월별 저축·투자',selectMonth+cards(stat('합산 월말 잔액',money(closing),'wide pos')),btn('page','월 납입 항목 관리','text','settings'))+sections.join('');
+      return `<div class="page-line">합산 월말 잔액 <b class="pos">${money(closing)}</b> · 이번달 납입 <b>${money(paidAll)}</b></div>`+sections.join('');
     }
     return '';
   }
+  // Headline extras: the page title and its primary control share ONE row (조회 월 on 통계/저축/설정, 월 납입 항목 관리 on 저축).
+  extras.headline = function(page,{month,esc,btn}){
+    const sel=`<input aria-label="조회 월" class="month" type="month" value="${esc(month)}" id="ledger-month">`;
+    if(page==='saving')return `<div class="head-tools">${btn('page','월 납입 항목','text','settings')}${sel}</div>`;
+    if(page==='stats'||page==='settings')return sel;
+    return '';
+  };
   // Share the ledger dialog, mutation path, and error handling with home entries.
-  extras.fields = function(kind,r,{esc,month,today,records=[],me='',members,tripId}) {
+  extras.fields = function(kind,r,{esc,month,today,records=[],me='',members,tripId,nickname=''}) {
     if(!Object.hasOwn(titles,kind))return null;
     const input=(title,key,type,initial,attrs)=>`<label>${title}<input required name="${key}" type="${type}" value="${esc(r[key]??initial)}" ${attrs}></label>`;
     const select=(title,key,options,initial)=>`<label>${title}<select required name="${key}">${options.map(o=>`<option value="${esc(o)}" ${String(r[key]??initial)===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
@@ -261,8 +294,9 @@
     let payer;
     if(kind==='tripCost'&&sharedTrip(trip,members)){
       const cur=r.id==null?me:payerKey(r)===ME?me:payerKey(r);
-      const opts=[...memb.filter(m=>m.member===me),...memb.filter(m=>m.member!==me)].map(m=>[m.member,m.member===me?ME:m.displayName||'멤버']);
-      if(!opts.some(o=>o[0]===me))opts.unshift([me,ME]);
+      // Member nicknames only (me first, as my own nickname — never '나' on a shared trip, never an email).
+      const opts=[...memb.filter(m=>m.member===me),...memb.filter(m=>m.member!==me)].map(m=>[m.member,m.displayName||'멤버']);
+      if(!opts.some(o=>o[0]===me))opts.unshift([me,nickname||ME]);
       if(cur&&!opts.some(o=>o[0]===cur))opts.push([cur,cur]);
       payer=`<label>지출자<select name="payer" class="payer-select">${opts.map(([v,l])=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
     } else {

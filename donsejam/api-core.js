@@ -39,6 +39,13 @@ export function mergeWrites(list, writes) {
 const GENERIC = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 const OFFLINE = '연결하지 못했어요. 네트워크를 확인해 주세요.';
 export const GOOGLE_UNAVAILABLE = '구글 로그인이 아직 준비되지 않았어요';
+/** Nickname rule shared by signup, the first-run prompt and the account panel: 2–12 characters after trimming (any script). */
+export const NICK_MIN = 2, NICK_MAX = 12, NICK_INVALID = '닉네임은 2~12자로 정해 주세요.';
+export function checkNickname(value) {
+  const n = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if ([...n].length < NICK_MIN || [...n].length > NICK_MAX) throw fail(NICK_INVALID, 400);
+  return n;
+}
 
 /**
  * DB row → app record. Flat fields come from payload; kind/id win over payload copies.
@@ -175,11 +182,13 @@ export function createApi(client, options = {}) {
     return data?.session || null;
   }
 
+  /** Nickname lives in auth user_metadata.nickname (set at signUp via options.data, or later via updateNickname). */
+  const nicknameOf = user => String(user?.user_metadata?.nickname ?? '').trim();
   async function me() {
     const s = await session();
     if (!s?.user?.email) throw fail('다시 로그인해 주세요.', 401);
     uid = String(s.user.id || '');
-    return { email: s.user.email, id: uid };
+    return { email: s.user.email, id: uid, nickname: nicknameOf(s.user) };
   }
   // Signed-in user id (auth.users.id), remembered from the last session read; refreshed on every me()/listRecords().
   let uid = '';
@@ -193,9 +202,10 @@ export function createApi(client, options = {}) {
     return { email: data.session.user.email };
   }
 
-  /** Resolves {email, confirmed}. confirmed=false → Supabase sent a confirmation mail; no session yet. */
-  async function signup(email, password) {
-    const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo() } });
+  /** Resolves {email, confirmed}. confirmed=false → Supabase sent a confirmation mail; no session yet. nickname → user_metadata. */
+  async function signup(email, password, nickname = '') {
+    const n = checkNickname(nickname);
+    const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo(), data: { nickname: n } } });
     if (error) throw translate(error, 'signup');
     // With "Confirm email" on, Supabase answers an already-registered address with a
     // user stub that has no identities instead of an error.
@@ -234,6 +244,14 @@ export function createApi(client, options = {}) {
     const { data, error } = await client.auth.updateUser({ password });
     if (error) throw translate(error, 'password');
     return { email: data?.user?.email || '' };
+  }
+
+  /** Set/replace the nickname (2–12 chars) in user_metadata — shown to trip members instead of the email. */
+  async function updateNickname(nickname) {
+    const n = checkNickname(nickname);
+    const { data, error } = await client.auth.updateUser({ data: { nickname: n } });
+    if (error) throw translate(error);
+    return { nickname: nicknameOf(data?.user) || n };
   }
 
   function onAuthChange(handler) {
@@ -342,6 +360,6 @@ export function createApi(client, options = {}) {
     throw fail('요청한 항목을 찾을 수 없어요.', 404);
   }
 
-  return { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session,
+  return { me, login, signup, logout, signInWithGoogle, resetPassword, updatePassword, updateNickname, onAuthChange, listRecords, createRecord, updateRecord, deleteRecord, deleteAllRecords, request, session,
     currentUserId, createInvite, revokeInvite, acceptInvite, tripMembers, removeMember, leaveTrip };
 }
