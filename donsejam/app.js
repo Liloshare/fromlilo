@@ -51,7 +51,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const lastDay = mo => { const [y,m]=mo.split('-').map(Number); return new Date(y,m,0).getDate(); };
   // --- Category emoji: keyword table (first match wins, '기타' last) with a per-user override record kind='categoryIcon' {category, emoji}.
   const EMOJI=[['마트','🛒'],['생필품','🧴'],['카페','☕'],['커피','☕'],['외식','🍽️'],['식비','🍽️'],['식사','🍽️'],['쇼핑','🛍️'],['문화','🎬'],['여가','🎬'],['경조사','🎁'],['교통','🚌'],['의료','💊'],['미용','💊'],['병원','💊'],['약국','💊'],['자기계발','📚'],['교육','📚'],['데이트','💑'],['간식','🍪'],['숙소','🏨'],['항공','✈️'],['입장권','🎟️'],['투어','🎟️'],['주유','⛽'],['통신','📱'],['보험','🛡️'],['구독','📺'],['관리비','🏠'],['주거','🏠'],['월세','🏠'],['대출','🏦'],['급여','💰'],['근로소득','💰'],['월급','💰'],['이자','📈'],['배당','📈'],['환급','💸'],['캐시백','💸'],['상여','🎉'],['블로그','✍️'],['영상','🎥'],['저축','🐷'],['적금','🐷'],['투자','📊'],['연금','🏛️'],['현금','💵'],['여행','🧳'],['기타','🧾']];
-  const builtinEmoji=(category,kind='expense')=>{const c=String(category||'').trim();for(const [k,e] of EMOJI)if(c.includes(k))return e;return kind==='income'?'💰':'🧾';};
+  // Exact travel presets first (extras.travel.TRAVEL_CATS: 항공 ✈️ … 기타비용 📦), then the keyword table.
+  const builtinEmoji=(category,kind='expense')=>{const c=String(category||'').trim();const t=window.extras?.travel?.TRAVEL_CATS?.find(x=>x[0]===c);if(t)return t[1];for(const [k,e] of EMOJI)if(c.includes(k))return e;return kind==='income'?'💰':'🧾';};
   function categoryEmoji(category,kind='expense'){const c=String(category||'').trim();const o=records.find(r=>r.kind==='categoryIcon'&&r.category===c&&String(r.emoji||'').trim());return o?String(o.emoji).trim():builtinEmoji(c,kind);}
   categoryEmoji.builtin=builtinEmoji;
   window.categoryEmoji=categoryEmoji;
@@ -269,7 +270,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function quickState(kind){const q=quick[kind]||(quick[kind]={});if(q.month!==month){q.month=month;q.date=month===todayISO().slice(0,7)?todayISO():month+'-01';}return q;}
   function stash(){const f=$('#ledger-quick');if(f){const q=quick[f.dataset.tab]||(quick[f.dataset.tab]={});for(const k of ['date','category','label','amount'])q[k]=f.elements[k].value;}
     // Travel inline cost row keeps its draft (category/payer survive the re-render after a save, like the home row).
-    const c=$('#ledger-cost');if(c){const q=quick.cost||(quick.cost={});for(const k of ['category','label','amount','payer','timing','method'])if(c.elements[k])q[k]=c.elements[k].value;}}
+    const c=$('#ledger-cost');if(c){const q=quick.cost||(quick.cost={});for(const k of ['category','categoryCustom','label','amount','payer','timing','method'])if(c.elements[k])q[k]=c.elements[k].value;}}
   function quickForm(kind){
     const q=quickState(kind);
     const cats=[...new Set([...records.filter(r=>r.kind===kind&&(kind!=='expense'||r.flow!=='fixed')).map(r=>r.category),...(kind==='expense'?records.filter(r=>r.kind==='budget').map(r=>r.category):[])].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
@@ -399,7 +400,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   }
   document.addEventListener('input',e=>{if(e.target.closest('#ledger-budgets'))budgetLive();});
   function editor(kind,r={},copy=false){
-    const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO(),records,me:uid,members,tripId:currentTrip()?.id,nickname});
+    const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO(),records,me:uid,members,tripId:currentTrip()?.id,nickname,categoryEmoji});
     if(extra){
       const original=kind==='tripCost' && r.id==null ? {tripId:currentTrip()?.id} : r;
       edit={kind,id:r.id,original,extra:true};
@@ -518,7 +519,10 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     // Travel: inline 여행 추가 (below the tab strip) selects the new trip; inline 비용 추가 keeps the category and refocuses 금액.
     else if(f.id==='ledger-trip-add'){const [t]=await save(window.extras.payload('trip',fields,{}));tripAddOpen=false;if(t?.id!=null)tripId=String(t.id);render();notify('여행을 추가했어요.');}
     else if(f.id==='ledger-cost'){const t=currentTrip();if(!t)throw Error('여행을 먼저 선택해 주세요.');const payload=window.extras.payload('tripCost',fields,{tripId:t.id});if(!(payload.amount>0))throw Error('금액을 확인해 주세요.');const kept=[f.elements.label.value,f.elements.amount.value];f.elements.label.value='';f.elements.amount.value='';if(f.elements.payer)f.elements.payer.value=uid;focusCost=true;
-      try{await save(payload);}catch(ex){[f.elements.label.value,f.elements.amount.value]=kept;focusCost=false;throw ex;}notify('비용을 추가했어요.');}
+      try{await save(payload);}catch(ex){[f.elements.label.value,f.elements.amount.value]=kept;focusCost=false;throw ex;}
+      // A custom category just typed becomes a selectable chip: move the draft onto it and clear the text box.
+      if(fields.category===window.extras.travel.CUSTOM&&quick.cost){quick.cost.category=payload.category;quick.cost.categoryCustom='';focusCost=true;render(true);}
+      notify('비용을 추가했어요.');}
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
     else if(f.id==='ledger-recover'){if(fields.password.length<8)throw Error('비밀번호는 8자 이상이어야 해요.');if(fields.password!==fields.password2)throw Error('두 비밀번호가 서로 달라요.');await db.updatePassword(fields.password);recovery=false;clearHash();notify('비밀번호를 바꿨어요.');await boot();}

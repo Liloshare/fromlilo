@@ -32,6 +32,26 @@
   const methodOf = r => r.method===METHOD[0] ? METHOD[0] : METHOD_DEFAULT;
   // Two-state segmented toggle = a radio pair styled as pills (native FormData/draft support, CSP-safe, no JS).
   const seg2 = (name, options, value, label, esc=esc0) => `<span class="seg2" role="radiogroup" aria-label="${esc(label)}">${options.map(o=>`<label class="seg2-opt"><input type="radio" name="${name}" value="${esc(o)}" ${o===value?'checked':''}><span>${esc(o)}</span></label>`).join('')}</span>`;
+  // Travel cost categories: preset chips in this order (emoji shared by row icons, filter chips and the 전체 legend via categoryEmoji).
+  const TRAVEL_CATS = [['항공','✈️'],['숙소','🏨'],['교통','🚌'],['외식','🍽️'],['쇼핑','🛍️'],['입장권·투어','🎟️'],['비자','🛂'],['마사지','💆'],['통신','📶'],['기타비용','📦']];
+  const CUSTOM = '__custom__';
+  // Chip picker = radio group styled as chips: presets, then any extra categories already used (so legacy free text keeps working), then a tiny ＋
+  // chip that reveals a text input (`categoryCustom`). app.js resolves `category === CUSTOM` to the typed text before payload().
+  const catPicker = (value, extras, emoji, esc=esc0, custom='') => {
+    const names = TRAVEL_CATS.map(c=>c[0]), extra = [...new Set(extras.filter(c=>c&&!names.includes(c)))].sort((a,b)=>a.localeCompare(b,'ko'));
+    const chip = (c,label) => `<label class="cchip"><input type="radio" name="category" value="${esc(c)}" required ${c===value?'checked':''}><span>${label}</span></label>`;
+    return `<div class="cat-chips" role="radiogroup" aria-label="카테고리">${names.map(c=>chip(c,`${esc(emoji(c,'expense'))} ${esc(c)}`)).join('')}${extra.map(c=>chip(c,`${esc(emoji(c,'expense'))} ${esc(c)}`)).join('')}${chip(CUSTOM,'＋')}<input class="cat-custom" name="categoryCustom" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리" autocomplete="off" value="${esc(custom)}"></div>`;
+  };
+  // Trip period: date = 출발, optional endDate = 귀국 (legacy trips have date only). nights = whole days between, days = nights + 1.
+  const dayOf = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||'')); return m ? Date.UTC(+m[1], +m[2]-1, +m[3]) : NaN; };
+  const shortDate = s => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(s||'')); return m ? `${Number(m[1])}.${Number(m[2])}` : String(s||''); };
+  const periodOf = t => {
+    const a = dayOf(t?.date), b = dayOf(t?.endDate);
+    if (Number.isNaN(a) || Number.isNaN(b) || b < a) return { nights: null, days: null, range: String(t?.date||''), stay: '', label: String(t?.date||'') };
+    const nights = Math.round((b - a) / 86400000), days = nights + 1, stay = nights === 0 ? '당일' : `${nights}박 ${days}일`;
+    const range = nights === 0 ? shortDate(t.date) : `${shortDate(t.date)}–${shortDate(t.endDate)}`;
+    return { nights, days, range, stay, label: `${range} · ${stay}` };
+  };
   // Month metrics shared by the home 분석 tab and the 통계 page (single source of truth).
   // Approximation: tripCost has no own date, so travel spend is attributed to its trip's departure month.
   // Travel spend counts only what I paid (payer = me) — a shared trip's other members' rows are theirs.
@@ -108,7 +128,8 @@
       const isAll=tripId==='all', current=isAll?null:(trips.find(r=>String(r.id)===tripId)||trips[0]);
       const tab=t=>`<button type="button" class="ttab" role="tab" data-ledger="trip-tab" data-value="${esc(t.id)}" aria-pressed="${t===current}">${sharedTrip(t,members)?'<i class="tt-shared" aria-label="공유 여행">👥</i>':''}${esc(t.label)}</button>`;
       const strip=`<div class="trip-strip"><div class="trip-tabs" role="tablist" aria-label="여행 선택">${trips.length?`<button type="button" class="ttab ttab-all" role="tab" data-ledger="trip-tab" data-value="all" aria-pressed="${isAll}">전체</button>`:''}${trips.map(tab).join('')}</div><button type="button" class="tadd${tripAddOpen?' on':''}" data-ledger="trip-add" data-value="" aria-label="여행 추가" aria-expanded="${tripAddOpen}">＋</button></div>`;
-      const addForm=(tripAddOpen||!trips.length)?`<form id="ledger-trip-add" class="quick trip-add" aria-label="여행 추가"><input name="label" type="text" required maxlength="100" placeholder="여행 이름" aria-label="여행 이름" autocomplete="off"><input name="date" type="date" required value="${esc(today)}" aria-label="출발일"><input name="budget" type="number" min="0" step="any" max="9007199254740991" inputmode="numeric" placeholder="예산(선택)" aria-label="여행 예산" value="0"><button class="primary add" aria-label="추가">＋</button><p class="error" role="alert"></p></form>`:'';
+      // Inline add: row 1 = 여행 이름 · 예산, row 2 = 출발 · 귀국(선택) · ＋ (the two dates share one row at every width).
+      const addForm=(tripAddOpen||!trips.length)?`<form id="ledger-trip-add" class="quick trip-add" aria-label="여행 추가"><input name="label" type="text" required maxlength="100" placeholder="여행 이름" aria-label="여행 이름" autocomplete="off"><input name="budget" type="number" min="0" step="any" max="9007199254740991" inputmode="numeric" placeholder="예산(선택)" aria-label="여행 예산" value="0"><input name="date" type="date" required value="${esc(today)}" aria-label="출발일" title="출발일"><input name="endDate" type="date" value="" aria-label="귀국일 (선택)" title="귀국일 (선택)"><button class="primary add" aria-label="추가">＋</button><p class="error" role="alert"></p></form>`:'';
       const costsByTrip=new Map(trips.map(t=>[String(t.id),[]]));
       for(const cost of of('tripCost')) costsByTrip.get(String(cost.tripId))?.push(cost);
       const all=[...costsByTrip.values()].flat();
@@ -125,7 +146,7 @@
         const summary=line([`<span>여행 <b>${trips.length}회</b></span>`,kv('총 지출',money(grand)),kv('내 지출',money(myAll))]);
         const trunc=(s,n=8)=>{const a=[...String(s)];return a.length>n?a.slice(0,n-1).join('')+'…':s;};
         const W=360,LW=108,AW=76,RH=34,BW=W-LW-AW,max=Math.max(1,...stats.map(s=>s.total));
-        const rowLabel=(s,mid)=>`<text class="tlabel" x="0" y="${mid-2}">${esc(trunc(s.t.label))}</text><text class="tdate" x="0" y="${mid+10}">${esc(s.t.date)}</text>`;
+        const rowLabel=(s,mid)=>`<text class="tlabel" x="0" y="${mid-2}">${esc(trunc(s.t.label))}</text><text class="tdate" x="0" y="${mid+10}">${esc(periodOf(s.t).nights==null?s.t.date:periodOf(s.t).range)}</text>`;
         const svgOf=(cls,label,inner)=>`<svg class="tall-svg ${cls}" viewBox="0 0 ${W} ${stats.length*RH+4}" role="img" aria-label="${label}">${inner}</svg>`;
         const noCost=empty('비용을 기록하면 여행별 비교를 볼 수 있어요.');
         // (b) 여행별 총 지출: total bar (light mint) with my share as a darker inner bar; amounts right-aligned.
@@ -151,7 +172,9 @@
           const rows=stats.filter(s=>s.total>0).map(s=>{const a=aOf(s),b=s.total-a;return `<div class="ratio-row ${cls}" data-trip="${esc(s.t.id)}" data-a="${a}" data-b="${b}"><b>${esc(s.t.label)}</b>${seg(a,b)}<small>${pct(a,b)}% · ${100-pct(a,b)}%</small></div>`;}).join('');
           return panel(title,grand?head+`<div class="ratio-rows">${rows}</div>`:empty('비용을 기록하면 비율을 볼 수 있어요.'));};
         const timingCard=ratio('사전 vs 현장',TIMING[0],TIMING[1],s=>s.pre,'r-timing'), methodCard=ratio('현금 vs 카드',METHOD[0],METHOD[1],s=>s.cash,'r-method');
-        const rowsHtml=stats.map(s=>`<div class="trow" data-trip="${esc(s.t.id)}"><b>${sharedTrip(s.t,members)?'👥 ':''}${esc(s.t.label)}</b><small>${esc(s.t.date)}</small><strong>${money(s.total)}</strong><small class="trow-my">내 ${money(s.my)}</small></div>`).join('');
+        // Per-trip list: name · 출발 (–귀국 · N박) · total · my. Legacy date-only trips show just the departure date.
+        const when=t=>{const p=periodOf(t);return p.nights==null?esc(t.date):`${esc(p.range)} · ${esc(p.nights===0?'당일':p.nights+'박')}`;};
+        const rowsHtml=stats.map(s=>`<div class="trow" data-trip="${esc(s.t.id)}"><b>${sharedTrip(s.t,members)?'👥 ':''}${esc(s.t.label)}</b><small class="trow-when">${when(s.t)}</small><strong>${money(s.total)}</strong><small class="trow-my">내 ${money(s.my)}</small></div>`).join('');
         return strip+addForm+`<section class="panel trip-all"><div class="panel-head"><h2>전체 여행</h2></div>${summary}</section>`
           +panel('여행별 총 지출',bars)+panel('여행별 카테고리 비교',stacked)+timingCard+methodCard
           +`<section class="panel trip-list"><div class="panel-head"><h2>여행 목록 · ${trips.length}회</h2></div><div class="trows">${rowsHtml}</div></section>`;
@@ -163,7 +186,9 @@
       const ibtn=(action,label,icon,value)=>`<button type="button" class="ibtn" data-ledger="${action}" data-value="${esc(value)}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
       const tools=owner?ibtn('edit','여행 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','여행 삭제','del',current.id):ibtn('leave','나가기','leave',current.id);
       const memBtn=shared?`<button type="button" class="mem-toggle" data-ledger="members-toggle" data-value="${esc(current.id)}" aria-expanded="${!!membersOpen}">👥 ${memb.length||'…'}명</button>`:'';
-      const head=`<div class="panel-head trip-head"><h2 class="trip-title"><i class="tt-plane" aria-hidden="true">✈︎</i><b>${esc(current.label)}</b><span class="tt-date">· ${esc(current.date)}</span>${memBtn?' · '+memBtn:''}</h2><div class="actions">${tools}</div></div>`;
+      // Period: '3.2–3.8 · 6박 7일' (same day → '3.2 · 당일'); legacy trips without endDate keep the plain date.
+      const period=periodOf(current);
+      const head=`<div class="panel-head trip-head"><h2 class="trip-title"><i class="tt-plane" aria-hidden="true">✈︎</i><b>${esc(current.label)}</b><span class="tt-date" data-nights="${period.nights??''}">· ${esc(period.label)}</span>${memBtn?' · '+memBtn:''}</h2><div class="actions">${tools}</div></div>`;
       // Member popover (chips with nicknames; owner ✕ per member, member 나가기) — never emails.
       const chip=m=>`<span class="mchip${m.member===me?' me':''}"><span>${esc(m.displayName||'멤버')}</span>${m.isOwner?'<i class="owner-badge">소유자</i>':''}${owner&&!m.isOwner?btn('member-remove','✕','icon',m.member):''}</span>`;
       const popover=shared&&membersOpen?`<div class="members" aria-label="여행 멤버">${memb.length?memb.map(chip).join(''):'<small class="muted">불러오는 중…</small>'}${!owner?btn('leave','나가기','text',current.id):''}</div>`:'';
@@ -184,7 +209,8 @@
       let payerSel='';
       if(shared){const opts=[...memb.filter(m=>m.member===me),...memb.filter(m=>m.member!==me)].map(m=>[m.member,m.displayName||'멤버']);if(!opts.some(o=>o[0]===me))opts.unshift([me,nickname||'나']);
         payerSel=`<select name="payer" class="payer-select" aria-label="지출자">${opts.map(([v,l])=>`<option value="${esc(v)}" ${(d.payer||me)===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;}
-      const costForm=`<form id="ledger-cost" class="quick cost${shared?' shared':''}" aria-label="비용 추가"><input name="category" list="cost-cats" required maxlength="80" placeholder="분류" aria-label="카테고리" autocomplete="off" value="${esc(d.category||'')}"><datalist id="cost-cats">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist><input name="label" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(d.label||'')}"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(d.amount||'')}">${payerSel}<button class="primary add" aria-label="추가">＋</button><div class="cost-opts">${seg2('timing',TIMING,TIMING.includes(d.timing)?d.timing:TIMING_DEFAULT,'지출 시점',esc)}${seg2('method',METHOD,METHOD.includes(d.method)?d.method:METHOD_DEFAULT,'결제 수단',esc)}</div><p class="error" role="alert"></p></form>`;
+      // Category = chip picker (presets + this trip's extra categories + ＋ custom); the chips wrap to a second line at 375px.
+      const costForm=`<form id="ledger-cost" class="quick cost${shared?' shared':''}" aria-label="비용 추가">${catPicker(d.category||'',cats,emoji,esc,d.categoryCustom||'')}<input name="label" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(d.label||'')}"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(d.amount||'')}">${payerSel}<button class="primary add" aria-label="추가">＋</button><div class="cost-opts">${seg2('timing',TIMING,TIMING.includes(d.timing)?d.timing:TIMING_DEFAULT,'지출 시점',esc)}${seg2('method',METHOD,METHOD.includes(d.method)?d.method:METHOD_DEFAULT,'결제 수단',esc)}</div><p class="error" role="alert"></p></form>`;
       // Rows: emoji · label · (payer nickname, muted) · category pill · amount. Shared trips name every payer; private ones only non-나 payers.
       const tag=r=>((shared||!isMine(r,me))?`<em class="payer-tag" title="지출자">${esc(nameOf(payerKey(r)))}</em>`:'')+attrTags(r);
       return strip+addForm
@@ -322,7 +348,7 @@
     return '';
   };
   // Share the ledger dialog, mutation path, and error handling with home entries.
-  extras.fields = function(kind,r,{esc,month,today,records=[],me='',members,tripId,nickname=''}) {
+  extras.fields = function(kind,r,{esc,month,today,records=[],me='',members,tripId,nickname='',categoryEmoji}) {
     if(!Object.hasOwn(titles,kind))return null;
     const input=(title,key,type,initial,attrs)=>`<label>${title}<input required name="${key}" type="${type}" value="${esc(r[key]??initial)}" ${attrs}></label>`;
     const select=(title,key,options,initial)=>`<label>${title}<select required name="${key}">${options.map(o=>`<option value="${esc(o)}" ${String(r[key]??initial)===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
@@ -348,8 +374,11 @@
     }
     let fields;
     switch(kind){
-      case 'trip': fields=text('여행 이름','label')+input('출발일','date','date',today,'')+amt('여행 예산','budget',0); break;
-      case 'tripCost': fields=common+category+amt('실제 비용','amount',0)+payer+`<div class="cost-opts edit"><div class="seg2-label"><span>시점</span>${seg2('timing',TIMING,timingOf(r),'지출 시점',esc)}</div><div class="seg2-label"><span>수단</span>${seg2('method',METHOD,methodOf(r),'결제 수단',esc)}</div></div>`; break;
+      // Trip: 출발/귀국 on one row (귀국 optional — legacy trips have date only).
+      case 'trip': fields=text('여행 이름','label')+`<div class="period-row">${input('출발일','date','date',today,'')}<label><span>귀국일 <small class="muted">(선택)</small></span><input name="endDate" type="date" value="${esc(r.endDate??'')}"></label></div>`+amt('여행 예산','budget',0); break;
+      case 'tripCost': { const used=records.filter(x=>x.kind==='tripCost'&&String(x.tripId)===tid).map(x=>x.category); if(r.category)used.push(r.category);
+        const picker=`<div class="field-label">분류</div>`+catPicker(String(r.category??''),used,typeof categoryEmoji==='function'?categoryEmoji:(()=>'🧾'),esc);
+        fields=common+picker+amt('실제 비용','amount',0)+payer+`<div class="cost-opts edit"><div class="seg2-label"><span>시점</span>${seg2('timing',TIMING,timingOf(r),'지출 시점',esc)}</div><div class="seg2-label"><span>수단</span>${seg2('method',METHOD,methodOf(r),'결제 수단',esc)}</div></div>`; break; }
       case 'asset': fields=period+common+select('분류','category',ASSET_CATEGORIES,'현금')+amt('월말 평가액','amount',0); break;
       case 'goal': fields=input('목표 연도','year','number',r.year??month.slice(0,4),'min="2000" max="2100" step="1"')+amt('연말목표자산','amount',0); break;
       case 'assetTarget': fields=select('분류','category',ASSET_CATEGORIES,'현금')+input('목표 비중 (%)','percent','number',r.percent??0,'min="0" max="100" step="1"'); break;
@@ -358,12 +387,17 @@
     return {title:titles[kind],fields};
   };
   extras.payload = function(kind,fields,original){
+    // Chip picker's ＋ chip: the typed text (categoryCustom) becomes the category; an empty one fails the 분류 check below.
+    if(fields.category===CUSTOM)fields={...fields,category:String(fields.categoryCustom||'').trim()};
     const data={...original,...fields,kind};delete data.id;delete data.auto;
     for(const k of ['label','category'])if(k in fields && !(data[k]=fields[k].trim()))throw Error('이름과 분류를 확인해 주세요.');
     // Payer: '나' is never stored (private trips); a member uid (36-char uuid on Supabase) is stored as-is for shared trips.
     if('payer' in fields){const p=String(fields.payer).trim().slice(0,40);if(p&&p!==ME)data.payer=p;else delete data.payer;}
     // timing/method: store only the non-default value (사전 / 현금); defaults (현장 / 카드) are omitted so legacy and new rows look alike.
     if('timing' in fields){if(fields.timing===TIMING[0])data.timing=TIMING[0];else delete data.timing;}
+    // Trip period: endDate optional; blank → removed (date-only trip); must not precede the departure date.
+    if(kind==='trip'&&'endDate' in fields){const e=String(fields.endDate||'').trim();if(!e)delete data.endDate;else{if(!/^\d{4}-\d{2}-\d{2}$/.test(e))throw Error('귀국일을 확인해 주세요.');if(e<String(data.date))throw Error('귀국일은 출발일보다 빨라요.');data.endDate=e;}}
+    delete data.categoryCustom;
     if('method' in fields){if(fields.method===METHOD[0])data.method=METHOD[0];else delete data.method;}
     for(const k of ['amount','budget','contribution','gain','year','percent'])if(k in fields){
       data[k]=Number(fields[k]);
@@ -377,5 +411,6 @@
   extras.metrics = metrics;
   extras.payer = {payerOf, payerKey, isMine, sharedTrip, ME};
   extras.attrs = {timingOf, methodOf, TIMING, METHOD, TIMING_DEFAULT, METHOD_DEFAULT};
+  extras.travel = {TRAVEL_CATS, CUSTOM, periodOf, shortDate};
   window.extras=extras;
 })();

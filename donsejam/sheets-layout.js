@@ -226,12 +226,15 @@ function assetRequests(id, ctx) {
 }
 
 // --- 여행요약 ----------------------------------------------------------------------------------------
-// header 4: 여행 | 출발일 | 예산 | 총 지출 | 내 지출 | 건수 | 사전 | 현장 | 현금 | 카드 · one row per trip (latest first) · 합계 row ·
+// header 4: 여행 | 출발일 | 귀국일 | 박수 | 예산 | 총 지출 | 내 지출 | 건수 | 사전 | 현장 | 현금 | 카드 · one row per trip (latest first) · 합계 row ·
+// (귀국일/박수 are static values from the trip record — blank for legacy date-only trips; nights = days between 출발 and 귀국) ·
 // (사전/현장 = 시점 column G, 현금/카드 = 수단 column H of the raw 여행 tab; sheets.js writes the resolved value on every cost row) ·
 // 여행별 카테고리 block: 조회 여행 (input, default = latest trip) → 카테고리 | 금액 | 비중 rows + 합계.
-// Trips: [label, date] newest first, one row per distinct label (the raw tab keys costs by the trip label).
+// Trips: [label, date, endDate, nights] newest first, one row per distinct label (the raw tab keys costs by the trip label).
+const dayNum = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
+export function tripNights(t) { const a = dayNum(t?.date), b = dayNum(t?.endDate); return Number.isNaN(a) || Number.isNaN(b) || b < a ? '' : Math.round((b - a) / 86400000); }
 export function tripList(records) {
-  const trips = records.filter(r => r.kind === 'trip').map(r => [String(r.label || ''), String(r.date || '')]).sort((a, b) => (a[1] > b[1] ? -1 : a[1] < b[1] ? 1 : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const trips = records.filter(r => r.kind === 'trip').map(r => [String(r.label || ''), String(r.date || ''), String(r.endDate || ''), tripNights(r)]).sort((a, b) => (a[1] > b[1] ? -1 : a[1] < b[1] ? 1 : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const seen = new Set(), out = [];
   for (const t of trips) if (!seen.has(t[0])) { seen.add(t[0]); out.push(t); }
   return out;
@@ -248,14 +251,14 @@ export function tripRows({ records }) {
   const spend = (extra = '') => `SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}"${extra})`;
   rows[0] = [T('여행 요약', TITLE), E, T('여행 탭의 비용 행을 여행별로 모은 표예요 (여행 예산 행은 지출에서 제외)')];
   rows[1] = []; rows[2] = [];
-  rows[3] = ['여행', '출발일', '예산', '총 지출', '내 지출', '건수', '사전', '현장', '현금', '카드'].map(h => T(h, HDR));
-  (trips.length ? trips : [['(여행 없음)', '']]).forEach(([label, date], k) => {
+  rows[3] = ['여행', '출발일', '귀국일', '박수', '예산', '총 지출', '내 지출', '건수', '사전', '현장', '현금', '카드'].map(h => T(h, HDR));
+  (trips.length ? trips : [['(여행 없음)', '', '', '']]).forEach(([label, date, endDate, nights], k) => {
     const r = first + k, at = s => s.replaceAll('{r}', r);
-    rows.push([T(label, LBL), T(date), F(at(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"${BUDGET_ITEM}")`), AUTO), F(at(spend()), AUTO),
+    rows.push([T(label, LBL), T(date), T(endDate), nights === '' ? T('') : N(nights), F(at(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"${BUDGET_ITEM}")`), AUTO), F(at(spend()), AUTO),
       F(at(`${spend(`,${rng(TR, 'payer')},"나"`)}+${spend(`,${rng(TR, 'payer')},""`)}`), AUTO), F(at(`COUNTIFS(${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}")`), { bg: COLORS.auto }),
       F(at(spend(`,${rng(TR, 'timing')},"사전"`)), AUTO), F(at(spend(`,${rng(TR, 'timing')},"현장"`)), AUTO), F(at(spend(`,${rng(TR, 'method')},"현금"`)), AUTO), F(at(spend(`,${rng(TR, 'method')},"카드"`)), AUTO)]);
   });
-  rows.push([T('합계', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), ...[...'CDE'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT)), F(`SUM(F${first}:F${totalRow - 1})`, { bg: COLORS.total, bold: true }), ...[...'GHIJ'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT))]);
+  rows.push([T('합계', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), T('', { bg: COLORS.total }), F(`SUM(D${first}:D${totalRow - 1})`, { bg: COLORS.total, bold: true }), ...[...'EFG'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT)), F(`SUM(H${first}:H${totalRow - 1})`, { bg: COLORS.total, bold: true }), ...[...'IJKL'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT))]);
   rows.push([]);
   const bTitle = rows.length + 1, bSel = bTitle + 1, bHead = bSel + 1, bFirst = bHead + 1, bTotal = bFirst + cats.length;
   rows.push([T('여행별 카테고리', TITLE)]);
@@ -270,9 +273,9 @@ export function tripRows({ records }) {
 }
 function tripRequests(id, ctx) {
   const { rows, first, totalRow, bHead, bTotal } = tripRows(ctx);
-  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 160], [1, 2, 100], [2, 10, 100]]),
-    borders(grid(id, 3, totalRow, 0, 10)), borders(grid(id, bHead - 1, bTotal, 0, 3)),
-    chart(id, '여행별 총 지출', basic('BAR', grid(id, first - 2, totalRow - 1, 0, 1), [{ range: grid(id, first - 2, totalRow - 1, 3, 4) }]), 3, 7, 520, Math.max(260, 60 + 28 * (totalRow - first)))];
+  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 160], [1, 3, 100], [3, 4, 60], [4, 12, 100]]),
+    borders(grid(id, 3, totalRow, 0, 12)), borders(grid(id, bHead - 1, bTotal, 0, 3)),
+    chart(id, '여행별 총 지출', basic('BAR', grid(id, first - 2, totalRow - 1, 0, 1), [{ range: grid(id, first - 2, totalRow - 1, 5, 6) }]), 3, 7, 520, Math.max(260, 60 + 28 * (totalRow - first)))];
 }
 
 // --- raw tabs: header style, frozen header, number formats, auto widths, basic filter ------------------
