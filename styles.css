@@ -471,7 +471,7 @@ h2 {
 }
 
 .showcase.reverse {
-  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.9fr);
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 1fr);
 }
 
 .showcase-copy {
@@ -528,6 +528,8 @@ h2 {
 .showcase-tabs strong {
   font-size: 14px;
   font-weight: 900;
+  line-height: 1.35;
+  word-break: keep-all;
 }
 
 .showcase-tabs span {
@@ -623,6 +625,8 @@ h2 {
 }
 
 .showcase-media.desktop {
+  align-self: center;
+  aspect-ratio: 1100 / 688;
   box-shadow: 3px 3px 0 var(--ink);
 }
 
@@ -942,9 +946,16 @@ footer {
   justify-content: space-between;
   gap: 18px;
   padding: 14px clamp(18px, 5vw, 72px);
-  background: var(--ink);
-  color: white;
+  border-top: 3px solid var(--ink);
+  background: white;
+  color: var(--ink);
   font-size: 13px;
+  font-weight: 700;
+}
+
+footer a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .service-page {
@@ -1285,6 +1296,43 @@ footer {
 }
 
 /* phone-style ledger demo */
+.phone-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.phone-strip figure {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.phone-strip img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 3px 3px 0 var(--ink);
+  background: white;
+}
+
+.phone-strip figcaption {
+  font-size: 12px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.guide-media {
+  align-self: start;
+}
+
+.guide-media img.is-active {
+  display: block;
+}
+
 .phone-frame {
   display: flex;
   height: 100%;
