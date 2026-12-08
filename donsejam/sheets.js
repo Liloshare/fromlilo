@@ -30,16 +30,17 @@ export const TABS = [
     rows: R => of(R, 'asset').sort(cmp('month', 'category', 'label')).map(r => [str(r.month), str(r.label), str(r.category), num(r.amount), str(r.id)]) },
   { title: '저축·투자', kinds: ['saving', 'investment'], header: ['월', '종류', '항목', '납입액', '이자·손익', 'ID'],
     rows: R => [...of(R, 'saving'), ...of(R, 'investment')].sort(cmp('month', 'kind', 'label')).map(r => [str(r.month), r.kind === 'saving' ? '저축' : '투자', str(r.label), num(r.contribution), num(r.gain), str(r.id)]) },
-  { title: '여행', kinds: ['trip', 'tripCost'], header: ['여행', '출발일', '항목', '카테고리', '지출자', '금액', 'ID', '공유'],
+  { title: '여행', kinds: ['trip', 'tripCost'], header: ['여행', '출발일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유'],
     rows: R => {
       // Shared trips (여행 초대하기) export too; the 공유 column marks rows of a trip someone else owns (Y) vs my own (N).
       // app.js hands records with payer already resolved to a display name ('나' for me), so uids never reach the sheet.
+      // 시점 (사전/현장) and 수단 (현금/카드) are written resolved — a missing attribute is the default (현장 · 카드) — so 여행요약 can SUMIFS on them.
       const trips = of(R, 'trip').sort(cmp('date', 'label')), out = [];
       for (const t of trips) {
         const shared = t.shared ? 'Y' : 'N';
-        out.push([str(t.label), str(t.date), '여행 예산', '', '', num(t.budget), str(t.id), shared]);
+        out.push([str(t.label), str(t.date), '여행 예산', '', '', num(t.budget), '', '', str(t.id), shared]);
         for (const c of of(R, 'tripCost').filter(c => str(c.tripId) === str(t.id)).sort(cmp('category', 'label')))
-          out.push([str(t.label), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), str(c.id), shared]);
+          out.push([str(t.label), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared]);
       }
       return out;
     } },

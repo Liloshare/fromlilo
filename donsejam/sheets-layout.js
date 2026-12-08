@@ -27,7 +27,7 @@ export function computedIds(sheets = []) {
 export const ASSET_CATS = ['현금', '저축', '연금', '투자'];
 // Raw tab columns (must match TABS in sheets.js) → '탭'!$X:$X ranges.
 const RAW = { 지출: { date: 'A', flow: 'B', cat: 'C', amt: 'E' }, 수입: { date: 'A', amt: 'D' }, 예산: { month: 'A', cat: 'B', amt: 'C' },
-  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', type: 'B', item: 'C', contrib: 'D', gain: 'E' }, 여행: { trip: 'A', date: 'B', item: 'C', cat: 'D', payer: 'E', amt: 'F' }, 설정: { type: 'A', key: 'B', val: 'C' } };
+  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', type: 'B', item: 'C', contrib: 'D', gain: 'E' }, 여행: { trip: 'A', date: 'B', item: 'C', cat: 'D', payer: 'E', amt: 'F', timing: 'G', method: 'H' }, 설정: { type: 'A', key: 'B', val: 'C' } };
 export const GAIN_HEADER = '이자·손익'; // must equal the 저축·투자 raw tab header (TABS in sheets.js) → column E
 const BUDGET_ITEM = '여행 예산'; // the per-trip budget row written to the 여행 raw tab (sheets.js) — excluded from spend sums
 export const rng = (tab, col) => `'${tab}'!$${RAW[tab][col]}:$${RAW[tab][col]}`;
@@ -226,7 +226,8 @@ function assetRequests(id, ctx) {
 }
 
 // --- 여행요약 ----------------------------------------------------------------------------------------
-// header 4: 여행 | 출발일 | 예산 | 총 지출 | 내 지출 | 건수 · one row per trip (latest first) · 합계 row ·
+// header 4: 여행 | 출발일 | 예산 | 총 지출 | 내 지출 | 건수 | 사전 | 현장 | 현금 | 카드 · one row per trip (latest first) · 합계 row ·
+// (사전/현장 = 시점 column G, 현금/카드 = 수단 column H of the raw 여행 tab; sheets.js writes the resolved value on every cost row) ·
 // 여행별 카테고리 block: 조회 여행 (input, default = latest trip) → 카테고리 | 금액 | 비중 rows + 합계.
 // Trips: [label, date] newest first, one row per distinct label (the raw tab keys costs by the trip label).
 export function tripList(records) {
@@ -247,13 +248,14 @@ export function tripRows({ records }) {
   const spend = (extra = '') => `SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}"${extra})`;
   rows[0] = [T('여행 요약', TITLE), E, T('여행 탭의 비용 행을 여행별로 모은 표예요 (여행 예산 행은 지출에서 제외)')];
   rows[1] = []; rows[2] = [];
-  rows[3] = ['여행', '출발일', '예산', '총 지출', '내 지출', '건수'].map(h => T(h, HDR));
+  rows[3] = ['여행', '출발일', '예산', '총 지출', '내 지출', '건수', '사전', '현장', '현금', '카드'].map(h => T(h, HDR));
   (trips.length ? trips : [['(여행 없음)', '']]).forEach(([label, date], k) => {
     const r = first + k, at = s => s.replaceAll('{r}', r);
     rows.push([T(label, LBL), T(date), F(at(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"${BUDGET_ITEM}")`), AUTO), F(at(spend()), AUTO),
-      F(at(`${spend(`,${rng(TR, 'payer')},"나"`)}+${spend(`,${rng(TR, 'payer')},""`)}`), AUTO), F(at(`COUNTIFS(${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}")`), { bg: COLORS.auto })]);
+      F(at(`${spend(`,${rng(TR, 'payer')},"나"`)}+${spend(`,${rng(TR, 'payer')},""`)}`), AUTO), F(at(`COUNTIFS(${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"<>${BUDGET_ITEM}")`), { bg: COLORS.auto }),
+      F(at(spend(`,${rng(TR, 'timing')},"사전"`)), AUTO), F(at(spend(`,${rng(TR, 'timing')},"현장"`)), AUTO), F(at(spend(`,${rng(TR, 'method')},"현금"`)), AUTO), F(at(spend(`,${rng(TR, 'method')},"카드"`)), AUTO)]);
   });
-  rows.push([T('합계', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), ...[...'CDE'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT)), F(`SUM(F${first}:F${totalRow - 1})`, { bg: COLORS.total, bold: true })]);
+  rows.push([T('합계', { ...LBL, bg: COLORS.total }), T('', { bg: COLORS.total }), ...[...'CDE'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT)), F(`SUM(F${first}:F${totalRow - 1})`, { bg: COLORS.total, bold: true }), ...[...'GHIJ'].map(c => F(`SUM(${c}${first}:${c}${totalRow - 1})`, TOT))]);
   rows.push([]);
   const bTitle = rows.length + 1, bSel = bTitle + 1, bHead = bSel + 1, bFirst = bHead + 1, bTotal = bFirst + cats.length;
   rows.push([T('여행별 카테고리', TITLE)]);
@@ -268,8 +270,8 @@ export function tripRows({ records }) {
 }
 function tripRequests(id, ctx) {
   const { rows, first, totalRow, bHead, bTotal } = tripRows(ctx);
-  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 160], [1, 2, 100], [2, 6, 100]]),
-    borders(grid(id, 3, totalRow, 0, 6)), borders(grid(id, bHead - 1, bTotal, 0, 3)),
+  return [updateCells(id, rows), freeze(id, 4, 1), ...widths(id, [[0, 1, 160], [1, 2, 100], [2, 10, 100]]),
+    borders(grid(id, 3, totalRow, 0, 10)), borders(grid(id, bHead - 1, bTotal, 0, 3)),
     chart(id, '여행별 총 지출', basic('BAR', grid(id, first - 2, totalRow - 1, 0, 1), [{ range: grid(id, first - 2, totalRow - 1, 3, 4) }]), 3, 7, 520, Math.max(260, 60 + 28 * (totalRow - first)))];
 }
 
