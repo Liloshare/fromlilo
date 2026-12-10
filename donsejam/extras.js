@@ -104,7 +104,7 @@
       const fixedRow=(r={})=>`<div class="item-row${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}>${txt('label',r.label,'항목',100)}${txt('category',r.category,'분류',80)}${num('amount',r.amount,'금액')}${num('day',r.day,'결제일','min="1" max="31"')}${state(r)}</div>`;
       const recRow=(r={})=>`<div class="item-row rec${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}><select name="target" aria-label="종류"><option value="saving" ${r.target!=='investment'?'selected':''}>저축</option><option value="investment" ${r.target==='investment'?'selected':''}>투자</option></select>${txt('label',r.label,'항목',100)}${num('contribution',r.contribution,'월 납입액')}${state(r)}</div>`;
       const fixedItems=of('fixedItem'), recItems=of('recurringItem');
-      const itemsPanel=panel(`고정지출 항목 · 월 ${money(total(fixedItems.filter(r=>r.active!==false)))}`,`<form id="ledger-items"><div class="item-head"><span>항목</span><span>분류</span><span>금액</span><span>결제일</span></div>${fixedItems.length?fixedItems.map(fixedRow).join(''):empty('아직 고정지출 항목이 없어요. 아래 줄에 첫 항목을 적어 주세요.')}${fixedRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+      const itemsPanel=panel(`고정지출 항목 · 월 ${money(total(fixedItems.filter(r=>r.active!==false)))}`,`<form id="ledger-items"><div class="item-head"><span>항목</span><span>분류</span><span>금액</span><span>결제일</span></div>${fixedItems.length?fixedItems.map(fixedRow).join(''):empty('아직 고정지출 항목이 없어요.')}${fixedRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
       const recurringPanel=panel(`저축·투자 월 납입 항목 · 월 ${money(total(recItems.filter(r=>r.active!==false),'contribution'))}`,`<form id="ledger-recurring">${recItems.length?recItems.map(recRow).join(''):empty('아직 월 납입 항목이 없어요.')}${recRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
       // Category icons: every category seen in expense/travel/budget/template (expense kind) and income records, with its current emoji editable.
       const ko=(a,b)=>a.localeCompare(b,'ko');
@@ -135,7 +135,7 @@
       const all=[...costsByTrip.values()].flat();
       const line=(parts)=>`<div class="trip-line">${parts.filter(Boolean).join(' · ')}</div>`;
       const kv=(k,v,cls='')=>`<span>${k} <b class="${cls}">${v}</b></span>`;
-      if(!trips.length) return strip+`<section class="panel trip-empty">${addForm}${empty('첫 여행을 추가해 주세요.')}</section>`;
+      if(!trips.length) return strip+`<section class="panel trip-empty">${addForm}${empty('아직 여행이 없어요.')}</section>`;
       if(isAll){
         // 전체 = analysis page over every trip (date desc): one-line summary → 여행별 총 지출 (SVG bars, my share = darker inner bar) →
         // 여행별 카테고리 비교 (stacked SVG bars, top 6 categories + 기타, tap a legend chip to highlight) → 사전 vs 현장 / 현금 vs 카드

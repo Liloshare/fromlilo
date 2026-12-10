@@ -213,12 +213,12 @@ export function panel({ records, btn, panel: wrap, esc: e = esc }) {
   const busy = state.busy ? `<p class="sheets-status" role="status">${e(state.busy)}</p>` : '';
   if (!l) {
     const warn = state.gisFailed ? `<p class="sheets-warn">구글 로그인 스크립트를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>` : '';
-    return wrap('구글 시트 연동', `<p class="muted">가계부 내역을 내 구글 드라이브의 스프레드시트로 내보내요. 시트는 내 구글 계정에만 만들어지고, 돈세잠은 시트 주소만 기억해요. 구글 로그인은 이 브라우저 안에서만 유지돼요.</p>${warn}${busy}<div class="sheets-actions">${btn('sheets-connect', '구글 계정으로 연동', 'primary')}${btn('sheets-link-existing', '기존 시트 연결', 'text')}</div>`);
+    return wrap('구글 시트 연동', `<p class="muted">내 구글 드라이브에 시트를 만들어 내보내고, 돈세잠은 시트 주소만 기억해요.</p>${warn}${busy}<div class="sheets-actions">${btn('sheets-connect', '구글 계정으로 연동', 'primary')}${btn('sheets-link-existing', '기존 시트 연결', 'text')}</div>`);
   }
   const auto = l.autoSync !== false;
   const meta = `<div class="sheets-link"><a href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">${e(l.title || SHEET_TITLE)} ↗</a><small>${l.lastSyncAt ? `마지막 동기화 · ${e(fmtTime(l.lastSyncAt))}` : '아직 내보내지 않았어요'}</small></div>`;
   const toggle = `<button type="button" class="toggle" role="switch" aria-checked="${auto}" data-ledger="sheets-autosync" data-value="${auto ? 'off' : 'on'}"><span class="knob"></span>자동 동기화 ${auto ? '켜짐' : '꺼짐'}</button>`;
-  return wrap('구글 시트 연동', meta + busy + `<div class="sheets-actions"><a class="primary sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경한 내역은 ${auto ? '3초 뒤 해당 탭만 자동으로' : '전체 내보내기를 누를 때'} 시트에 반영돼요. 연동을 해제해도 시트는 그대로 남아요.</p>`);
+  return wrap('구글 시트 연동', meta + busy + `<div class="sheets-actions"><a class="primary sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경 내역은 ${auto ? '3초 뒤 자동으로' : '전체 내보내기 때'} 시트에 반영돼요.</p>`);
 }
 function setBusy(text) { state.busy = text; state.ctx?.render(); }
 // Non-blocking toast with an action button (used when a sync needs a Google login click).
@@ -299,7 +299,7 @@ export async function act(action, value) {
   const c = state.ctx; if (!c) return;
   switch (action) {
     case 'sheets-connect': try { await connect(); } catch (e) { c.render(); fail(e); } return;
-    case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">연결할 구글 시트의 주소(URL)나 ID를 붙여 넣어 주세요. 없는 탭은 자동으로 만들고, 기존 탭의 내용은 내보내기 때 덮어써요. 월별요약·자산현황·변동지출분석·여행요약 탭은 전체 내보내기마다 새로 만들어져요. 자산·저축·투자 탭은 숨겨지고(요약 탭이 대신 보여줘요), 지출·수입·예산 탭은 이번 달만, 여행 탭은 최근 여행만 보이도록 필터가 걸려요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
+    case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">시트 주소(URL)나 ID를 넣으면 탭을 만들고 내보내기 때 덮어써요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
     case 'sheets-export': try { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); } catch (e) { fail(e); } return;
     case 'sheets-sync-now': hideToast(); state.silentFailed = false; try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
     case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }
