@@ -8,7 +8,7 @@ export { COMPUTED_TITLES };
 
 // userinfo.email (non-sensitive) lets us remember which Google account consented → login_hint for silent re-auth.
 export const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email';
-export const SHEET_TITLE = '돈세잼 가계부';
+export const SHEET_TITLE = '돈세잠 가계부';
 export const API = 'https://sheets.googleapis.com/v4/spreadsheets';
 export const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const TOKEN_KEY = 'don:sheets-token';
@@ -88,7 +88,7 @@ export async function sheetsRequest(path, { method = 'GET', body, token, fetch: 
   const text = await res.text();
   return text ? JSON.parse(text) : null;
 }
-// Create '돈세잼 가계부' with every tab (header row frozen). Returns {spreadsheetId, title}.
+// Create '돈세잠 가계부' with every tab (header row frozen). Returns {spreadsheetId, title}.
 export async function createSpreadsheet(opts, title = SHEET_TITLE) {
   const body = { properties: { title, locale: 'ko_KR', timeZone: 'Asia/Seoul' }, sheets: TABS.map((t, i) => ({ properties: { title: t.title, index: i, gridProperties: { frozenRowCount: 1 } } })) };
   const data = await sheetsRequest('?fields=spreadsheetId,properties.title', { ...opts, method: 'POST', body });
@@ -213,7 +213,7 @@ export function panel({ records, btn, panel: wrap, esc: e = esc }) {
   const busy = state.busy ? `<p class="sheets-status" role="status">${e(state.busy)}</p>` : '';
   if (!l) {
     const warn = state.gisFailed ? `<p class="sheets-warn">구글 로그인 스크립트를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>` : '';
-    return wrap('구글 시트 연동', `<p class="muted">가계부 내역을 내 구글 드라이브의 스프레드시트로 내보내요. 시트는 내 구글 계정에만 만들어지고, 돈세잼은 시트 주소만 기억해요. 구글 로그인은 이 브라우저 안에서만 유지돼요.</p>${warn}${busy}<div class="sheets-actions">${btn('sheets-connect', '구글 계정으로 연동', 'primary')}${btn('sheets-link-existing', '기존 시트 연결', 'text')}</div>`);
+    return wrap('구글 시트 연동', `<p class="muted">가계부 내역을 내 구글 드라이브의 스프레드시트로 내보내요. 시트는 내 구글 계정에만 만들어지고, 돈세잠은 시트 주소만 기억해요. 구글 로그인은 이 브라우저 안에서만 유지돼요.</p>${warn}${busy}<div class="sheets-actions">${btn('sheets-connect', '구글 계정으로 연동', 'primary')}${btn('sheets-link-existing', '기존 시트 연결', 'text')}</div>`);
   }
   const auto = l.autoSync !== false;
   const meta = `<div class="sheets-link"><a href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">${e(l.title || SHEET_TITLE)} ↗</a><small>${l.lastSyncAt ? `마지막 동기화 · ${e(fmtTime(l.lastSyncAt))}` : '아직 내보내지 않았어요'}</small></div>`;

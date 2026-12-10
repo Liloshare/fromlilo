@@ -1,11 +1,11 @@
-// 돈세잼 service worker: app-shell cache so a repeat open does not wait on the network for HTML/JS/CSS.
+// 돈세잠 service worker: app-shell cache so a repeat open does not wait on the network for HTML/JS/CSS.
 //  - install: precache the shell (./, index.html, manifest, icons) bypassing the HTTP cache.
 //  - navigations: network-first (deploys show up on the next open), cache fallback when offline/slow.
 //  - same-origin static GETs (hashed Vite /assets/*, ./*.js, ./*.css, icons): stale-while-revalidate.
 //  - anything cross-origin (Supabase, Google), /api/*, or carrying Authorization: untouched, never cached.
 //  - a new build = new BUILD stamp (tools/sync_to_fromlilo.sh) → new cache name; activate drops old caches,
 //    app.js shows the '새 버전이 있어요' toast while this worker waits and posts SKIP_WAITING on click.
-const BUILD = '20261208045813';
+const BUILD = '20261210015732';
 const CACHE = 'donsejam-' + BUILD;
 const SHELL = ['./', './index.html', './manifest.webmanifest?v=3', './icon.svg?v=3', './favicon.png?v=3', './apple-touch-icon.png?v=3', './icon-192.png?v=3', './icon-512.png?v=3'];
 const NAV_TIMEOUT = 4000, MAX_RUNTIME = 60;
