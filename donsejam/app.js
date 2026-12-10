@@ -127,7 +127,11 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Several record mutations in a row (e.g. the budget sheet) share one refresh.
   // The saved rows are painted right away (optimistic list = server rows + the write log); refresh() then revalidates in the background.
   // Resolves with the server's reply per op (the saved record for POST/PUT), so callers can pick up a new row's id.
-  async function batch(ops){ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean)), out=[]; for(const [method,id,data] of ops){const res=await call(()=>verbs[method](id,data));out.push(res);applyLocal(method,id,res);} if(ops.length){render();persist();} try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); return out; }
+  // Writes go out in parallel (the budget sheet used to await one request per category); results are applied in op order.
+  let pending=0;
+  async function batch(ops){ pending++; try{ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean));
+    const out=await Promise.all(ops.map(([method,id,data])=>call(()=>verbs[method](id,data)))); ops.forEach(([method,id],i)=>applyLocal(method,id,out[i]));
+    if(ops.length){render();persist();} try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); return out; }finally{pending--;} }
   // Google Sheets auto sync listens for this (sheets.js); one event per record kind touched.
   function changed(kinds){for(const kind of kinds)window.dispatchEvent(new CustomEvent('don:changed',{detail:{kind}}));}
   // Save without re-fetching the whole list (sheetLink bookkeeping): patch the local copy and re-render.
@@ -293,7 +297,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     edit={kind,id:isNew?null:r.id,original:isNew?{}:r,modal:true};
     const date=r.date||q.date, flow=kind==='expense'&&!isNew?flowSeg(r.flow==='fixed'?'fixed':'variable'):'';
     dialog(names[kind]+(isNew?' 추가':' 수정'),`<form id="ledger-entry" class="entry" data-kind="${kind}">${isNew?tplChips(kind):''}<div class="entry-row"><input name="label" type="text" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(r.label||'')}" enterkeyhint="next"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(r.amount??'')}" enterkeyhint="done"></div><div class="entry-row sub"><input name="date" type="date" required aria-label="날짜" value="${esc(date)}">${flow}</div>${catChips(kind,pre)}<p class="error" role="alert"></p><div class="entry-actions">${isNew?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
-    $('#ledger-entry [name=label]')?.focus();
+    sheet.classList.add('tall');$('#ledger-entry [name=label]')?.focus();
   }
   // Template chip tap → fill label/amount/category in the open sheet (no re-render; editable before save).
   function tplFill(r){const f=$('#ledger-entry');if(!f||!r)return;f.elements.label.value=r.label||'';f.elements.amount.value=r.amount??'';const c=r.category||'';const radio=f.querySelector(`input[name=category][value="${CSS.escape(c)}"]`);if(radio)radio.checked=true;else if(c){f.querySelector(`input[name=category][value="${CUSTOM_CAT}"]`).checked=true;f.elements.categoryCustom.value=c;}f.elements.amount.focus();}
@@ -339,28 +343,23 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const table=`<details class="more"><summary>월별 숫자 보기</summary><div class="table-wrap"><table class="grid"><thead><tr><th>월</th>${series.map(s=>`<th>${s[0]}</th>`).join('')}</tr></thead><tbody>${per.map((r,i)=>`<tr class="${i===mi?'now':''}"><th>${i+1}월</th>${series.map(s=>`<td>${money(r[s[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
     return budgetChart()+split+panel(`${y}년 월별 추이`,any?svg+legend+table:empty('기록이 쌓이면 월별 추이를 볼 수 있어요.'));
   }
-  // 예산 대비 지출: diverging SVG bars per variable category for the viewed month — remaining extends LEFT (mint), overspend RIGHT (coral);
-  // unbudgeted spend counts fully as over with a 예산 없음 tag. Sort: biggest overspend first, then biggest remainder. Footer = the whole envelope.
+  // 예산 대비 지출: one bullet bar per variable category for the viewed month — the full-width track is the budget (light mint), the inner
+  // fill is the spend (ink while within budget, coral once over: fill = 100% with a coral cap and the excess shown as '+N'). Spend without a
+  // budget = thin track + 예산 없음 tag + coral fill. Sort: spent/budget ratio desc (no-budget spend first). Totals line above, 예산 조정 → sheet.
   function budgetChart(){
     const budgets=new Map(); for(const r of records.filter(r=>r.kind==='budget'&&r.month===month))budgets.set(r.category,(budgets.get(r.category)||0)+(Number(r.amount)||0));
     const spent=new Map(); for(const r of monthly('expense').filter(r=>r.flow!=='fixed')){const c=r.category||'기타';spent.set(c,(spent.get(c)||0)+(Number(r.amount)||0));}
-    const cats=[...new Set([...budgets.keys(),...spent.keys()])].map(c=>({c,b:budgets.get(c)||0,s:spent.get(c)||0,has:budgets.has(c)})).map(x=>({...x,d:x.b-x.s})).filter(x=>x.has||x.s>0);
+    const cats=[...new Set([...budgets.keys(),...spent.keys()])].map(c=>({c,b:budgets.get(c)||0,s:spent.get(c)||0,has:budgets.has(c)&&budgets.get(c)>0})).filter(x=>x.has||x.s>0)
+      .map(x=>({...x,ratio:x.has?x.s/x.b:(x.s>0?Infinity:0),over:x.has?x.s>x.b:x.s>0}));
     const tools=btn('budgets','예산 조정','text');
-    if(!cats.length)return panel('예산 대비 지출',empty('예산을 정하거나 지출을 기록하면 카테고리별 잔여를 볼 수 있어요.'),tools);
-    cats.sort((a,b)=>(a.d<0)!==(b.d<0)?(a.d<0?-1:1):a.d<0?a.d-b.d:b.d-a.d);
-    const num=n=>(n<0?'−':'+')+new Intl.NumberFormat('ko-KR').format(Math.abs(n));
-    const W=360,RH=28,LW=104,CX=LW+(W-LW)/2,HALF=(W-LW)/2,BAR=HALF-62,maxAbs=Math.max(1,...cats.map(x=>Math.abs(x.d))),H=cats.length*RH+6;
-    const trunc=s=>{const a=[...String(s)];return a.length>7?a.slice(0,6).join('')+'…':s;};
-    const rowsSvg=cats.map((x,i)=>{const y=i*RH+3, mid=y+RH/2, len=Math.max(x.d===0?0:3,Math.round(BAR*Math.abs(x.d)/maxAbs)), over=x.d<0, cls=over?'over':'under';
-      const label=`<text class="blabel" x="0" y="${x.has?mid+4:mid}"><tspan class="cemoji">${categoryEmoji(x.c)}</tspan> ${esc(trunc(x.c))}</text>${x.has?'':`<text class="nob" x="0" y="${mid+11}">예산 없음</text>`}`;
-      const bar=over?`<rect class="${cls}" x="${CX}" y="${mid-8}" width="${len}" height="16" rx="4"/><text class="amt ${cls}" x="${CX+len+5}" y="${mid+4}">${num(x.d)}</text>`
-        :`<rect class="${cls}" x="${CX-len}" y="${mid-8}" width="${len}" height="16" rx="4"/><text class="amt ${cls}" x="${CX-len-5}" y="${mid+4}" text-anchor="end">${num(x.d)}</text>`;
-      return `<g class="bvs-row ${cls}" data-cat="${esc(x.c)}" data-diff="${x.d}">${label}${bar}</g>`;}).join('');
-    const svg=`<svg class="bvs-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="카테고리별 예산 잔여와 초과"><line class="bvs-axis" x1="${CX}" x2="${CX}" y1="0" y2="${H}"/>${rowsSvg}</svg>`;
+    if(!cats.length)return panel('예산 대비 지출',empty('예산이나 지출을 기록하면 카테고리별로 비교해요.'),tools);
+    cats.sort((a,b)=>b.ratio-a.ratio||b.s-a.s||a.c.localeCompare(b.c,'ko'));
+    const rowsHtml=cats.map(x=>{const pct=x.has?Math.min(100,Math.round(1000*x.s/x.b)/10):(x.s>0?100:0);
+      const right=x.has?`<b>${money(x.s)}</b> / ${money(x.b)} <small class="${x.over?'over':'left'}">${x.over?'+'+money(x.s-x.b):money(x.b-x.s)+' 남음'}</small>`:`<b>${money(x.s)}</b>`;
+      return `<div class="bullet${x.over?' over':''}${x.has?'':' nob'}" data-cat="${esc(x.c)}" data-budget="${x.b}" data-spent="${x.s}" data-pct="${pct}"><div class="bl-head"><span class="bl-label"><i class="cemoji" aria-hidden="true">${esc(categoryEmoji(x.c))}</i> ${esc(x.c)}${x.has?'':'<em class="nob-tag">예산 없음</em>'}</span><span class="bl-num">${right}</span></div><div class="bl-track" role="img" aria-label="${esc(x.c)} ${x.has?`예산 ${money(x.b)} 중 ${money(x.s)} 사용`:`예산 없이 ${money(x.s)} 사용`}"><i class="bl-fill" style="width:${pct}%"></i></div></div>`;}).join('');
     const A=sum([...budgets.values()].map(v=>({amount:v}))), B=sum([...spent.values()].map(v=>({amount:v}))), C=A-B;
     const foot=`<div class="bvs-foot"><span>예산 합계 <b>${money(A)}</b></span><span>지출 <b>${money(B)}</b></span><span>전체 잔여 <b class="${C<0?'neg':'pos'}">${signed(C)}</b></span></div>`;
-    const legend=`<div class="legend bvs-legend"><span><i class="under"></i>남은 예산</span><span><i class="over"></i>초과</span></div>`;
-    return panel('예산 대비 지출',foot+svg+legend,tools);
+    return panel('예산 대비 지출',foot+`<div class="bullets">${rowsHtml}</div>`,tools);
   }
   function home(){const exp=monthly('expense'),inc=monthly('income'),varExp=exp.filter(r=>r.flow!=='fixed'),fixedExp=exp.filter(r=>r.flow==='fixed');
     const M=window.extras?.metrics, m=typeof M==='function'?M(records,month,uid):{income:sum(inc),totalExpense:sum(exp)};
@@ -388,7 +387,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     if(page==='travel'){const t=currentTrip();if(t)loadMembers(t.id);}
     autofill().catch(e=>notify(e.message));
   }
-  function dialog(title,html,closable=true){sheet.innerHTML=`<div class="panel-head"><h2 id="sheet-title">${title}</h2>${closable?btn('close','닫기','text'):''}</div>${html}`;if(!sheet.open)sheet.showModal();}
+  function dialog(title,html,closable=true){sheet.className='';sheet.innerHTML=`<div class="panel-head"><h2 id="sheet-title">${title}</h2>${closable?btn('close','닫기','text'):''}</div>${html}`;if(!sheet.open)sheet.showModal();}
   // Budget sheet: every variable-expense category with its budget for the viewed month, editable in place.
   // Sticky header = live 총 예산 (sum of inputs) + optional 예산 목표 (record kind 'budgetTotal' {month,amount}) + 배분 잔여 (target − sum);
   // each row shows the month's spend and live 잔액 so leftover can be moved between categories while keeping the total.
@@ -411,8 +410,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const [y,mo]=month.split('-').map(Number);
     const target=budgetTotalOf(month);
     const head=`<div class="bhead"><div class="bh-row"><span>총 예산 <b id="bsum">${money(sum(budgets))}</b></span><label class="bh-target">예산 목표<input name="total" id="btotal" type="number" min="0" step="any" max="9007199254740991" inputmode="numeric" placeholder="미설정" value="${target?esc(target.amount):''}" aria-label="월 예산 목표"></label></div><div id="brest" class="brest none"></div></div>`;
-    dialog(`${y}년 ${mo}월 예산 설정`,`<form id="ledger-budgets">${head}<p class="muted">목표 총액을 정하고 카테고리별로 나눠요. 빈칸이나 0은 예산을 지워요. ${btn('budget-prev','지난달 예산 불러오기','link')}</p><div id="brows">${cats.map(c=>brow(c,sum(budgets.filter(b=>b.category===c))||'',spentOf(c))).join('')}</div><div class="brow new"><input id="bnew-cat" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리"><input id="bnew-amt" type="number" min="1" step="any" inputmode="numeric" placeholder="금액" aria-label="새 카테고리 예산">${btn('brow-add','추가','text')}</div>${mo<12?`<label class="check"><input type="checkbox" name="rest">${y}년 남은 달(${mo+1}~12월)에도 같은 예산 적용</label>`:''}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
-    budgetLive();
+    dialog(`${y}년 ${mo}월 예산 설정`,`<form id="ledger-budgets">${head}<p class="muted">목표 총액을 정하고 카테고리별로 나눠요. 빈칸이나 0은 예산을 지워요. ${btn('budget-prev','지난달 예산 불러오기','link')}</p><div id="brows">${cats.map(c=>brow(c,sum(budgets.filter(b=>b.category===c))||'',spentOf(c))).join('')}</div><div class="bfoot"><div class="brow new"><input id="bnew-cat" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리"><input id="bnew-amt" type="number" min="1" step="any" inputmode="numeric" placeholder="금액" aria-label="새 카테고리 예산">${btn('brow-add','추가','text')}</div>${mo<12?`<label class="check"><input type="checkbox" name="rest">${y}년 남은 달(${mo+1}~12월)에도 같은 예산 적용</label>`:''}<p class="error" role="alert"></p><button class="primary">저장</button></div></form>`);
+    sheet.classList.add('tall');budgetLive();
   }
   document.addEventListener('input',e=>{if(e.target.closest('#ledger-budgets'))budgetLive();});
   function editor(kind,r={},copy=false){
@@ -545,7 +544,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
     else if(f.id==='ledger-recover'){if(fields.password.length<8)throw Error('비밀번호는 8자 이상이어야 해요.');if(fields.password!==fields.password2)throw Error('두 비밀번호가 서로 달라요.');await db.updatePassword(fields.password);recovery=false;clearHash();notify('비밀번호를 바꿨어요.');await boot();}
-    else if(f.id==='ledger-budgets'){const ops=budgetOps(f,fields);await batch(ops);sheet.close();notify(ops.length?'예산을 저장했어요.':'바뀐 내용이 없어요.');}
+    else if(f.id==='ledger-budgets'){const ops=budgetOps(f,fields);sheet.close();notify(ops.length?'예산을 저장했어요.':'바뀐 내용이 없어요.');if(ops.length)batch(ops).catch(ex=>notify('예산 저장에 실패했어요: '+ex.message));}
     else if(f.id==='ledger-icons'){const ops=iconOps(f);await batch(ops);notify(ops.length?'아이콘을 저장했어요.':'바뀐 내용이 없어요.');}
     else if(f.id==='ledger-items'||f.id==='ledger-recurring'){const ops=itemOps(f);await batch(ops);notify(ops.length?'항목을 저장했어요. 다음 달부터 새 금액으로 추가돼요.':'바뀐 내용이 없어요.');}
     // 저장 후 계속 (submitter name=continue): save, then reopen the same sheet with label/amount cleared and category/toggles kept.
@@ -570,7 +569,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
   // Test hooks for the write log / revalidation merge (tests/submenus.js "Autofill OK" block): start a list fetch by hand, save without refresh.
-  window.donData={refresh,quiet,writes:()=>writeLog.length,records:()=>records,resetGenerated:()=>generated.clear(),uid:()=>uid,members:()=>members,sheetView,payerName};
+  window.donData={refresh,quiet,pending:()=>pending,writes:()=>writeLog.length,records:()=>records,resetGenerated:()=>generated.clear(),uid:()=>uid,members:()=>members,sheetView,payerName};
   // SIGNED_IN also fires when the tab returns from Google with the session in the hash; boot() is usually already running then (booting guard).
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();else if(event==='SIGNED_IN'&&!email&&!booting&&!recovery&&!$('#ledger-auth')?.dataset.busy)boot();});
   boot();

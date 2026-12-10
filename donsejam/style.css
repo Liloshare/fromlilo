@@ -248,3 +248,14 @@ input[type=date],input[type=month]{background:#fff;border:1px solid var(--line);
 input[type=date]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{filter:none;opacity:.7;cursor:pointer}
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #17C97F;outline-offset:1px;border-color:#17C97F}
 .check input,input[type=checkbox],input[type=radio]{accent-color:#17C97F}input[type=range]{accent-color:#17C97F}progress{accent-color:#17C97F;color:#17C97F}
+/* --- v9 budget: bullet bars (track = budget, fill = spend; coral when over / unbudgeted), tall sheets scroll only their list --- */
+.bullets{display:grid;gap:8px;margin-top:6px}.bullet{min-width:0}.bl-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;line-height:1.3;margin-bottom:4px}
+.bl-label{display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:var(--ink)}.bl-label .cemoji{font-style:normal}
+.bl-num{flex:0 0 auto;color:var(--quiet);white-space:nowrap}.bl-num b{color:var(--ink);font-weight:750}.bl-num small{font-size:11px;margin-left:4px;color:var(--quiet)}.bl-num small.over{color:#d94f4f;font-weight:750}
+.bl-track{position:relative;height:12px;border-radius:6px;background:#dff8ec;overflow:hidden}.bl-fill{position:absolute;inset:0 auto 0 0;display:block;border-radius:6px;background:#0b9f74;transition:width .25s}
+.bullet.over .bl-track{box-shadow:inset 0 0 0 1.5px #d94f4f}.bullet.over .bl-fill{background:#d94f4f}.bullet.over .bl-num b{color:#d94f4f}
+.bullet.nob .bl-track{height:6px;background:#f1f4f7}.bullet.nob .bl-fill{background:#d94f4f}.nob-tag{font-style:normal;font-size:10px;font-weight:650;color:#d94f4f;background:#fdeeee;border-radius:8px;padding:1px 6px;margin-left:4px}
+dialog.tall{display:flex;flex-direction:column;max-height:85vh;max-height:85dvh;overflow:hidden}dialog.tall:not([open]){display:none}dialog.tall>.panel-head{flex:0 0 auto}
+dialog.tall>form{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}#ledger-budgets{display:flex}#ledger-budgets>*{flex:0 0 auto}#ledger-budgets .bhead{position:static;margin:0;padding:0 0 8px}
+#ledger-budgets #brows{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}#ledger-budgets .bfoot{display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--line)}#ledger-budgets .bfoot>*{min-width:0}
+dialog.tall #ledger-entry{overflow:hidden}dialog.tall #ledger-entry>*{flex:0 0 auto}dialog.tall #ledger-entry .cat-chips{flex:0 1 auto;min-height:40px;overflow-y:auto;max-height:none}
