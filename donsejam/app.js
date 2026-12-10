@@ -1,6 +1,7 @@
 // ES module: extras.js runs first (sets window.extras); the data layer is api.js
 // (Supabase; swap api-local.js for the Python server — see README).
 import './extras.js';
+import * as keypad from './keypad.js';
 import * as db from './api.js';
 import * as sheets from './sheets.js';
 import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
@@ -504,7 +505,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'tpl-fill':return tplFill(r);
     case 'tpl-edit':{if(!r)return;const strip=$('#ledger-entry .tchips');if(strip)strip.outerHTML=tplEditor(r);$('#ledger-entry [name=tplLabel]')?.focus();return;}
     case 'tpl-cancel':{const box=$('#ledger-entry .tpl-form'),kind=$('#ledger-entry')?.dataset.kind;if(box&&kind)box.outerHTML=tplChips(kind)||'<div class="tchips"></div>';return;}
-    case 'tpl-save':{const f=$('#ledger-entry'),box=f?.querySelector('.tpl-form');if(!r||!box)return;const fields=Object.fromEntries(new FormData(f));const p={...r,label:String(fields.tplLabel||'').trim(),amount:Number(fields.tplAmount),category:resolveCat(fields,'tplCategory')};delete p.id;
+    case 'tpl-save':{const f=$('#ledger-entry'),box=f?.querySelector('.tpl-form');if(!r||!box)return;const fields=Object.fromEntries(keypad.formData(f));const p={...r,label:String(fields.tplLabel||'').trim(),amount:Number(fields.tplAmount),category:resolveCat(fields,'tplCategory')};delete p.id;
       if(!p.label||!p.category||!Number.isSafeInteger(p.amount)||p.amount<1)throw Error('내역, 금액, 카테고리를 확인해 주세요.');await quiet(p,r.id);box.outerHTML=tplChips(p.target)||'<div class="tchips"></div>';changed(['template']);notify('템플릿을 저장했어요.');return;}
     case 'tpl-delete':{if(!r||!confirm('이 템플릿을 지울까요?'))return;const box=$('#ledger-entry .tpl-form');await quietRemove(r.id);if(box)box.outerHTML=tplChips(r.target)||'<div class="tchips"></div>';changed(['template']);notify('템플릿을 지웠어요.');return;}
     case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt,sum(monthly('expense').filter(r=>r.flow!=='fixed'&&(r.category||'기타')===cat))));removedBudgets.delete(cat);c.value='';a.value='';c.focus();budgetLive();return;}
@@ -587,7 +588,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     if(nw&&[...nw.querySelectorAll('input')].some(i=>i.value.trim())){const o=read(nw);if(!valid(o))throw Error(fixed?'새 항목의 이름, 분류, 금액을 모두 입력해 주세요.':'새 항목의 이름과 납입액을 입력해 주세요.');ops.push(['POST',null,o]);}
     return ops;
   }
-  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-budgets','ledger-icons','ledger-items','ledger-recurring','ledger-forgot','ledger-recover','ledger-sheet-link','ledger-nick','ledger-nick-inline','ledger-trip-add'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));delete fields.continue;const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+  // Amount inputs display '12,000' (keypad.js); keypad.formData() reads their raw numbers so `fields.amount` stays a plain number string.
+  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-budgets','ledger-icons','ledger-items','ledger-recurring','ledger-forgot','ledger-recover','ledger-sheet-link','ledger-nick','ledger-nick-inline','ledger-trip-add'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';keypad.close();const fields=Object.fromEntries(keypad.formData(f));delete fields.continue;const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password,fields.nickname);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
     // Nickname: first-run blocking sheet (ledger-nick) or the inline editor in 설정 → 계정 (ledger-nick-inline). Member caches reload so chips pick the new name up.
     else if(f.id==='ledger-nick'||f.id==='ledger-nick-inline'){const r=await db.updateNickname(fields.nickname);nickname=String(r?.nickname||fields.nickname).trim();members.clear();delete sheet.dataset.block;sheet.close();render();notify('닉네임을 저장했어요.');}
