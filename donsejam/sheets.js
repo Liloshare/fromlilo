@@ -84,7 +84,11 @@ export async function sheetsRequest(path, { method = 'GET', body, token, fetch: 
   try {
     res = await fetchImpl(API + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   } catch { throw Error('구글 시트에 연결하지 못했어요. 네트워크를 확인해 주세요.'); }
-  if (!res.ok) { const e = Error(messageFor(res.status)); e.status = res.status; throw e; }
+  if (!res.ok) {
+    // `detail` = Google's own error text (e.g. "Unable to parse range: '공동'!A:Z") for console.warn only — never shown in the UI.
+    let detail = ''; try { detail = str(await res.text()).slice(0, 300); } catch { /* ignore */ }
+    const e = Error(messageFor(res.status)); e.status = res.status; e.detail = detail; throw e;
+  }
   const text = await res.text();
   return text ? JSON.parse(text) : null;
 }
@@ -121,6 +125,22 @@ export async function pushTabs(spreadsheetId, records, titles, opts) {
   await sheetsRequest(`${base}:batchUpdate`, { ...opts, method: 'POST', body: { valueInputOption: 'RAW', data: plan.data } });
   return plan;
 }
+// Auto-sync write with self-healing tabs. `known` caches the tab titles confirmed to exist for `spreadsheetId` (one
+// spreadsheets.get per session, not per save). A tab we never confirmed → ensureTabs first (idempotent; renames a legacy
+// 여행 tab, adds missing ones). A 400 on a confirmed tab means the cache is stale (user deleted/renamed a tab) → re-check
+// once and retry the write once. Root cause this fixes: the raw tab was renamed 여행 → 공동 in the app, but only link /
+// full export ran ensureTabs, so on an already-linked sheet every values:batchClear on '공동'!A:Z returned 400.
+export async function syncTabs(spreadsheetId, records, titles, opts, known = { id: '', tabs: new Set() }) {
+  const confirm = async () => { const info = await ensureTabs(spreadsheetId, opts); known.id = spreadsheetId; known.tabs = new Set(TAB_TITLES); return info; };
+  let ensured = false;
+  if (known.id !== spreadsheetId || titles.some(t => !known.tabs.has(t))) { await confirm(); ensured = true; }
+  try { return await pushTabs(spreadsheetId, records, titles, opts); }
+  catch (e) {
+    if (e.status !== 400 || ensured) throw e;
+    known.tabs.clear(); await confirm();
+    return pushTabs(spreadsheetId, records, titles, opts);
+  }
+}
 // Computed tabs (월별요약 · 자산현황 · 변동지출분석 · 여행요약) + raw tab styling (month/trip filters, hidden 자산·저축·투자, tab order), in one batchUpdate. Reads the current
 // {title, sheetId} list first so a previous export's computed tabs are deleted and rebuilt (charts included).
 export async function applyLayout(spreadsheetId, records, opts, now = new Date()) {
@@ -141,7 +161,10 @@ export async function fullExport(spreadsheetId, records, opts) {
 
 // ---------------------------------------------------------------------------------------------
 // Browser runtime: token (GIS token model), settings panel, actions, toast, debounced auto sync.
-const state = { ctx: null, token: null, busy: '', gisFailed: false, pending: new Set(), timer: 0, toast: null, gisSrc: GIS_SRC, tokenClient: null, loginToasted: false, silentFailed: false };
+const state = { ctx: null, token: null, busy: '', gisFailed: false, pending: new Set(), timer: 0, toast: null, toastKind: '', gisSrc: GIS_SRC, tokenClient: null, loginToasted: false, silentFailed: false,
+  // Auto-sync retry queue: `known` = tabs confirmed to exist in the linked sheet (per session), `failures` = consecutive
+  // flush failures (backoff index), `retryTimer` = the scheduled retry, `exhausted` = every retry failed → manual 다시 시도.
+  known: { id: '', tabs: new Set() }, failures: 0, retryTimer: 0, exhausted: false, backoff: [2000, 5000, 15000] };
 const esc = v => str(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => Date.now();
 function loadToken() {
@@ -151,7 +174,8 @@ function loadToken() {
 }
 function storeToken(t) { state.token = t; try { sessionStorage.removeItem(TOKEN_KEY); if (t) localStorage.setItem(TOKEN_KEY, JSON.stringify(t)); else localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
 export function validToken() { const t = loadToken(); return t && t.expires_at > now() + 30000 ? t.access_token : null; }
-export function reset() { storeToken(null); state.pending.clear(); clearTimeout(state.timer); hideToast(); state.loginToasted = false; state.silentFailed = false; }
+export function reset() { storeToken(null); state.pending.clear(); clearTimeout(state.timer); clearRetry(); hideToast(); state.loginToasted = false; state.silentFailed = false; state.known = { id: '', tabs: new Set() }; }
+function clearRetry() { clearTimeout(state.retryTimer); state.retryTimer = 0; state.failures = 0; state.exhausted = false; }
 // Load the GIS script on first use only (the app never talks to Google until the user asks).
 function loadGis() {
   if (globalThis.google?.accounts?.oauth2) return Promise.resolve();
@@ -227,17 +251,21 @@ export function panel({ records, btn, panel: wrap, esc: e = esc }) {
   const auto = l.autoSync !== false;
   const meta = `<div class="sheets-link"><a href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">${e(l.title || SHEET_TITLE)} ↗</a><small>${l.lastSyncAt ? `마지막 동기화 · ${e(fmtTime(l.lastSyncAt))}` : '아직 내보내지 않았어요'}</small></div>`;
   const toggle = `<button type="button" class="toggle" role="switch" aria-checked="${auto}" data-ledger="sheets-autosync" data-value="${auto ? 'off' : 'on'}"><span class="knob"></span>자동 동기화 ${auto ? '켜짐' : '꺼짐'}</button>`;
-  return wrap('구글 시트 연동', meta + busy + `<div class="sheets-actions"><a class="primary sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경 내역은 ${auto ? '3초 뒤 자동으로' : '전체 내보내기 때'} 시트에 반영돼요.</p>`);
+  // Pending changes that failed to sync: state the fact and offer a manual retry (same path the toast button takes).
+  const stuck = state.pending.size && (state.exhausted || state.failures) ? `<p class="sheets-warn sheets-stuck">미반영 변경 있음 · 시트에 아직 반영되지 않은 변경이 있어요.</p>` : '';
+  const retry = stuck ? btn('sheets-retry', '다시 시도', 'primary') : '';
+  return wrap('구글 시트 연동', meta + busy + stuck + `<div class="sheets-actions">${retry}<a class="${retry ? 'text' : 'primary'} sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경 내역은 ${auto ? '3초 뒤 자동으로' : '전체 내보내기 때'} 시트에 반영돼요.</p>`);
 }
 function setBusy(text) { state.busy = text; state.ctx?.render(); }
 // Non-blocking toast with an action button (used when a sync needs a Google login click).
-function toast(text, action, label) {
+function toast(text, action, label, kind = action || text) {
   hideToast();
   const el = document.createElement('div'); el.id = 'sheets-toast'; el.setAttribute('role', 'status');
-  el.innerHTML = `<span>${esc(text)}</span>${action ? `<button type="button" class="primary" data-ledger="${action}">${esc(label)}</button>` : ''}<button type="button" class="text" data-ledger="sheets-toast-close" aria-label="닫기">✕</button>`;
-  document.body.appendChild(el); state.toast = el;
+  // When there is an action, tapping the text itself triggers it too (the toast is small on a phone).
+  el.innerHTML = `<span${action ? ` data-ledger="${action}" role="button"` : ''}>${esc(text)}</span>${action ? `<button type="button" class="primary" data-ledger="${action}">${esc(label)}</button>` : ''}<button type="button" class="text" data-ledger="sheets-toast-close" aria-label="닫기">✕</button>`;
+  document.body.appendChild(el); state.toast = el; state.toastKind = kind;
 }
-function hideToast() { state.toast?.remove(); state.toast = null; }
+function hideToast() { state.toast?.remove(); state.toast = null; state.toastKind = ''; }
 async function withToken(interactive, fn) {
   let token = await getToken(interactive);
   if (!token) return null;
@@ -311,29 +339,57 @@ export async function act(action, value) {
     case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">시트 주소(URL)나 ID를 넣으면 탭을 만들고 내보내기 때 덮어써요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
     case 'sheets-export': try { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); } catch (e) { fail(e); } return;
     case 'sheets-sync-now': hideToast(); state.silentFailed = false; try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
-    case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }
+    case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); clearRetry(); state.known = { id: '', tabs: new Set() }; await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }
+    // Manual retry (failure toast or the 설정 panel): inside the user's click, so an expired Google session may prompt.
+    case 'sheets-retry': { hideToast(); clearTimeout(state.retryTimer); state.retryTimer = 0; state.silentFailed = false; if (!state.pending.size) { clearRetry(); c.render(); c.notify('반영할 변경이 없어요.'); return; } try { await flush(true); } catch (e) { return syncFailed(e); } if (!state.pending.size) c.notify('구글 시트에 반영했어요.'); return; }
     case 'sheets-autosync': { const l = link(); if (!l) return; await saveLink({ autoSync: value === 'on' }, l.id); c.notify(value === 'on' ? '자동 동기화를 켰어요.' : '자동 동기화를 꺼뒀어요.'); return; }
     case 'sheets-toast-close': return hideToast();
   }
 }
 // Auto sync: app.js dispatches 'don:changed' {detail:{kind}} after every save/remove/batch; we debounce 3 s and
 // re-export only the affected tabs. Without a valid token we never pop a login window — a toast offers it instead.
-function schedule() { clearTimeout(state.timer); state.timer = setTimeout(() => flush().catch(fail), 3000); }
-export async function flush() {
+function schedule() { clearTimeout(state.timer); state.timer = setTimeout(() => flush().catch(syncFailed), 3000); }
+// One flush attempt for the dirty tabs. `interactive` only for a user click (manual 다시 시도) — a timer may never pop a
+// Google window. Missing/renamed tabs heal via syncTabs; a 401 is re-acquired silently inside withToken (one retry).
+export async function flush(interactive = false) {
   const c = state.ctx, l = link();
+  clearTimeout(state.retryTimer); state.retryTimer = 0;
   if (!c || !l || l.autoSync === false || !state.pending.size) return;
   if (state.busy) { schedule(); return; }
   const tabs = [...state.pending];
-  const r = await withToken(false, token => pushTabs(l.spreadsheetId, c.records(), tabs, { token }));
+  let r;
+  try { r = await withToken(interactive, token => syncTabs(l.spreadsheetId, c.records(), tabs, { token }, state.known)); }
+  catch (e) { syncFailed(e); return; }
   if (!r) { loginToast(); return; }
   for (const t of tabs) state.pending.delete(t);
+  const syncToast = ['sheets-retry', '시트 동기화를 재시도하고 있어요…'].includes(state.toastKind);
+  const hadTrouble = state.failures > 0 || state.exhausted || syncToast;
+  clearRetry();
+  if (hadTrouble) { if (syncToast) hideToast(); c.render(); }
   await saveLink({ lastSyncAt: new Date().toISOString() }, l.id);
+}
+// Failure policy: 404 → the link is dead (연동 해제 toast); 403 → a permission message the user must act on; anything else
+// (400 after self-heal, 429, 5xx, network) → keep the dirty tabs and retry with backoff 2 s → 5 s → 15 s. UI: silent on the
+// first failure, ONE '재시도하고 있어요' toast from the 2nd, and after the last retry '시트 동기화 실패 · 다시 시도'
+// (tap = retry). The HTTP status and Google's message go to console.warn only. The next save also re-runs the sync.
+function syncFailed(e) {
+  const c = state.ctx; if (!c) return;
+  console.warn('[sheets] sync failed', e?.status || '', e?.detail || e?.message || e);
+  if (e?.status === 404 && link()) { toast(e.message, 'sheets-unlink', '연동 해제'); return; }
+  if (e?.status === 403) { state.exhausted = true; c.notify(e.message); c.render(); return; }
+  state.failures++;
+  const delay = state.backoff[state.failures - 1];
+  if (delay == null) { state.exhausted = true; toast('시트 동기화 실패 · 다시 시도', 'sheets-retry', '다시 시도'); c.render(); return; }
+  if (state.failures >= 2 && state.toastKind !== '시트 동기화를 재시도하고 있어요…') toast('시트 동기화를 재시도하고 있어요…');
+  state.retryTimer = setTimeout(() => flush().catch(syncFailed), delay);
 }
 export function onChanged(kind) {
   if (kind === 'sheetLink') return;
   const l = link(); if (!l || l.autoSync === false) return;
   const tabs = tabsFor(kind); if (!tabs.length) return;
   for (const t of tabs) state.pending.add(t);
+  // A new write restarts a stalled queue (fresh backoff cycle); a pending retry timer is folded into the 3 s debounce.
+  if (state.exhausted) clearRetry(); else if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = 0; }
   // Ask for the token now, while the user's click is still a fresh activation (popups are blocked from a timer):
   // silent with login_hint when the link remembers the account; otherwise just the once-per-session toast.
   if (!validToken() && !state.busy) { if (l.loginHint && !state.silentFailed) getToken(false).then(t => { if (!t) loginToast(); }).catch(() => {}); else loginToast(); }
@@ -344,5 +400,7 @@ export function init(ctx) {
   state.ctx = ctx;
   window.addEventListener('don:changed', e => onChanged(e.detail?.kind));
   // Test/diagnostic hooks only; nothing here exposes the token.
-  window.donSheets = { get pending() { return [...state.pending]; }, set gisSrc(v) { state.gisSrc = v; }, get gisFailed() { return state.gisFailed; }, get loginToasted() { return state.loginToasted; }, get silentFailed() { return state.silentFailed; }, tabsFor, exportPlan, parseSpreadsheetId, flush, getToken };
+  window.donSheets = { get pending() { return [...state.pending]; }, set gisSrc(v) { state.gisSrc = v; }, get gisFailed() { return state.gisFailed; }, get loginToasted() { return state.loginToasted; }, get silentFailed() { return state.silentFailed; },
+    get failures() { return state.failures; }, get exhausted() { return state.exhausted; }, get retryScheduled() { return !!state.retryTimer; }, get knownTabs() { return [...state.known.tabs]; }, set backoff(v) { state.backoff = v; }, get toastKind() { return state.toastKind; },
+    tabsFor, exportPlan, parseSpreadsheetId, flush, getToken };
 }
