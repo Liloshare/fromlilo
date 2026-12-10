@@ -13,12 +13,12 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
   const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'여행',stats:'통계'};
-  let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', focusQuick=false, authNote='', recovery=db.isRecoveryUrl(), booting=false;
+  let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', authNote='', recovery=db.isRecoveryUrl(), booting=false;
   // Nickname (auth user_metadata.nickname): required at signup; accounts without one (Google sign-in, older accounts) get a blocking
   // prompt once per session (`nickAsked`). It is the only name other trip members ever see — emails stay in 설정 → 계정.
   let nickname='', nickAsked=false;
   // Travel page UI state: `tripId` '' = latest trip, 'all' = the 전체 tab; the inline add form and the member popover toggle.
-  let tripAddOpen=false, membersOpen=false, focusCost=false;
+  let tripAddOpen=false, membersOpen=false;
   // Shared trips (supabase/sharing.sql): `uid` = my auth user id (payer key on shared trips); `members` caches tripMembers() per trip id
   // ([] = loading/unknown, owner first once loaded); a pending ?join= token waits in sessionStorage until the user is signed in.
   let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='여행 초대를 수락하려면 로그인하세요';
@@ -32,7 +32,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Newest trip first, like the travel tab strip; tripId '' means "the latest one", 'all' = the 전체 tab (no single trip).
   const currentTrip=()=>tripId==='all'?undefined:(tripId&&tripById(tripId)||records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id))[0]);
   // Member list for a trip, fetched once per session (and again after invite/remove/leave); re-renders when it lands.
-  async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel')render(true);}catch{}}
+  async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel')render();}catch{}}
   // Records as the Google Sheets export sees them: payer uids resolved to names (never export a uid; '나' stays '나').
   const sheetView=()=>records.map(r=>r.kind==='tripCost'&&r.payer!=null?{...r,payer:payerName(r.payer)}:r);
   // Stale-while-revalidate: the last list is kept per user (IndexedDB → localStorage fallback) so a warm open renders at once
@@ -121,7 +121,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const writesSince=seq=>writeLog.filter(w=>w.seq>seq);
   function settle(list,seq){ if(!Array.isArray(list))return list; const merged=mergeWrites(list,writesSince(seq)); for(let i=writeLog.length;i--;)if(writeLog[i].seq<=seq)writeLog.splice(i,1); return merged; }
   // Revalidation re-renders only when the merged server list differs from what is on screen (keeps focus in the add row).
-  async function refresh(){ const ver=++revision, seq=writeSeq; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); const next=settle(list,seq); const changed=stale||signature(next)!==signature(records); records=next; stale=false; if(changed){if(document.activeElement&&document.activeElement===$('#ledger-quick [name=amount]'))focusQuick=true;render();} persist(); }
+  async function refresh(){ const ver=++revision, seq=writeSeq; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); const next=settle(list,seq); const changed=stale||signature(next)!==signature(records); records=next; stale=false; if(changed)render(); persist(); }
   // Mirror one saved mutation into the local list (and the write log) so the UI and the snapshot are current before refresh() lands.
   function applyLocal(method,id,result){ if(method==='DELETE'){records=records.filter(r=>String(r.id)!==String(id));writeLog.push({seq:++writeSeq,method,id});return;} if(!result||typeof result!=='object'||result.id==null)return; const i=records.findIndex(r=>String(r.id)===String(result.id)); if(i<0)records.push(result); else records[i]=result; writeLog.push({seq:++writeSeq,method,id:result.id,record:result}); }
   // Several record mutations in a row (e.g. the budget sheet) share one refresh.
@@ -132,6 +132,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function changed(kinds){for(const kind of kinds)window.dispatchEvent(new CustomEvent('don:changed',{detail:{kind}}));}
   // Save without re-fetching the whole list (sheetLink bookkeeping): patch the local copy and re-render.
   async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};applyLocal(id==null?'POST':'PUT',rec.id,rec);render();persist();return rec;}
+  async function quietRemove(id){await call(()=>db.deleteRecord(id));applyLocal('DELETE',id);render();persist();}
   const mutate=(method,id,data)=>batch([[method,id,data]]);
   const save=(payload,id)=>mutate(id==null?'POST':'PUT',id,payload), remove=id=>mutate('DELETE',id);
   // Boot: (1) if a snapshot exists for the last signed-in user, render it right away (no loading message) and show the small
@@ -265,17 +266,37 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     // The viewed month may have changed while the writes were in flight (renders during the batch were skipped by the flag).
     if(did)await autofill();
   }
-  // --- Inline quick-add row (variable expense / income). State per kind survives re-renders; date resets when the viewed month changes.
+  // --- Entry sheet (modal) for home expense/income. Nothing on the page autofocuses: the keyboard opens only after the round ＋ is
+  // tapped. Last used category/date per kind survive; date resets when the viewed month changes.
   const quick={};
   function quickState(kind){const q=quick[kind]||(quick[kind]={});if(q.month!==month){q.month=month;q.date=month===todayISO().slice(0,7)?todayISO():month+'-01';}return q;}
-  function stash(){const f=$('#ledger-quick');if(f){const q=quick[f.dataset.tab]||(quick[f.dataset.tab]={});for(const k of ['date','category','label','amount'])q[k]=f.elements[k].value;}
-    // Travel inline cost row keeps its draft (category/payer survive the re-render after a save, like the home row).
-    const c=$('#ledger-cost');if(c){const q=quick.cost||(quick.cost={});for(const k of ['category','categoryCustom','label','amount','payer','timing','method'])if(c.elements[k])q[k]=c.elements[k].value;}}
-  function quickForm(kind){
-    const q=quickState(kind);
-    const cats=[...new Set([...records.filter(r=>r.kind===kind&&(kind!=='expense'||r.flow!=='fixed')).map(r=>r.category),...(kind==='expense'?records.filter(r=>r.kind==='budget').map(r=>r.category):[])].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-    return `<form id="ledger-quick" class="quick" data-tab="${kind}" aria-label="빠른 ${names[kind]} 추가"><input name="date" type="date" required aria-label="날짜" value="${esc(q.date)}"><input name="category" list="quick-cats" required maxlength="80" placeholder="분류" aria-label="카테고리" autocomplete="off" value="${esc(q.category||'')}"><datalist id="quick-cats">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist><input name="label" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(q.label||'')}"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(q.amount||'')}"><button class="primary add" aria-label="추가">＋<span class="add-txt"> 추가</span></button><p class="error" role="alert"></p></form>`;
+  const CUSTOM_CAT='__custom__';
+  // Categories for the picker: variable rows of the kind (+ budget + template categories), most spent first (same order as the filter strip).
+  function homeCats(kind){const sums=new Map();const bump=(c,n)=>{if(c)sums.set(c,(sums.get(c)||0)+n);};
+    for(const r of records){if(r.kind===kind&&(kind!=='expense'||r.flow!=='fixed'))bump(r.category,Number(r.amount)||0);else if(kind==='expense'&&r.kind==='budget')bump(r.category,0);else if(r.kind==='template'&&r.target===kind)bump(r.category,0);}
+    return [...sums].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(x=>x[0]);}
+  // Radio chips (same look as the travel picker / filter strip) + a ＋ chip that reveals a text input for a new category.
+  function catChips(kind,selected,name='category',custom=''){const cats=homeCats(kind);if(selected&&!cats.includes(selected)&&selected!==CUSTOM_CAT)cats.unshift(selected);
+    const chip=(c,label)=>`<label class="cchip"><input type="radio" name="${name}" value="${esc(c)}" required ${c===selected?'checked':''}><span>${label}</span></label>`;
+    return `<div class="cat-chips" role="radiogroup" aria-label="카테고리">${cats.map(c=>chip(c,`${esc(categoryEmoji(c,kind))} ${esc(c)}`)).join('')}${chip(CUSTOM_CAT,'＋')}<input class="cat-custom" name="${name}Custom" type="text" maxlength="80" placeholder="새 카테고리" aria-label="새 카테고리" autocomplete="off" value="${esc(custom)}"></div>`;}
+  const resolveCat=(fields,name='category')=>String(fields[name]===CUSTOM_CAT?fields[name+'Custom']||'':fields[name]||'').trim().slice(0,80);
+  // 빠른 기록: template chips inside the sheet (label · amount); a tap fills the inputs, ✎ edits the template in place.
+  const tplRows=kind=>records.filter(r=>r.kind==='template'&&r.target===kind);
+  function tplChips(kind){const list=tplRows(kind);if(!list.length)return '';
+    return `<div class="tchips" role="group" aria-label="빠른 기록">${list.map(r=>`<span class="tchip-wrap"><button type="button" class="tchip" data-ledger="tpl-fill" data-value="${esc(r.id)}"><span>${esc(categoryEmoji(r.category,kind))} ${esc(r.label)}</span><small>${money(r.amount)}</small></button>${btn('tpl-edit','✎','tpl-edit',r.id)}</span>`).join('')}</div>`;}
+  function tplEditor(r){const kind=r.target||'expense';return `<div class="tpl-form" data-id="${esc(r.id)}"><div class="entry-row"><input name="tplLabel" type="text" maxlength="100" required placeholder="내역" aria-label="템플릿 내역" value="${esc(r.label||'')}"><input name="tplAmount" type="number" min="1" step="any" max="9007199254740991" inputmode="numeric" required placeholder="금액" aria-label="템플릿 금액" value="${esc(r.amount??'')}"></div>${catChips(kind,r.category||'','tplCategory')}<div class="entry-actions">${btn('tpl-delete','삭제','danger',r.id)}${btn('tpl-cancel','취소','text')}${btn('tpl-save','템플릿 저장','primary small',r.id)}</div></div>`;}
+  const flowSeg=v=>`<span class="seg2" role="radiogroup" aria-label="구분">${[['variable','변동'],['fixed','고정']].map(([k,l])=>`<label class="seg2-opt"><input type="radio" name="flow" value="${k}" ${v===k?'checked':''}><span>${l}</span></label>`).join('')}</span>`;
+  // r.id==null → 추가 (r may carry a prefill: category/date/flow after 저장 후 계속); otherwise 수정 with the row's values.
+  function entrySheet(kind,r={}){
+    const q=quickState(kind), isNew=r.id==null, active=filters['home:'+kind];
+    const pre=r.category||(active&&active.size===1?[...active][0]:q.category||'');
+    edit={kind,id:isNew?null:r.id,original:isNew?{}:r,modal:true};
+    const date=r.date||q.date, flow=kind==='expense'&&!isNew?flowSeg(r.flow==='fixed'?'fixed':'variable'):'';
+    dialog(names[kind]+(isNew?' 추가':' 수정'),`<form id="ledger-entry" class="entry" data-kind="${kind}">${isNew?tplChips(kind):''}<div class="entry-row"><input name="label" type="text" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(r.label||'')}" enterkeyhint="next"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(r.amount??'')}" enterkeyhint="done"></div><div class="entry-row sub"><input name="date" type="date" required aria-label="날짜" value="${esc(date)}">${flow}</div>${catChips(kind,pre)}<p class="error" role="alert"></p><div class="entry-actions">${isNew?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
+    $('#ledger-entry [name=label]')?.focus();
   }
+  // Template chip tap → fill label/amount/category in the open sheet (no re-render; editable before save).
+  function tplFill(r){const f=$('#ledger-entry');if(!f||!r)return;f.elements.label.value=r.label||'';f.elements.amount.value=r.amount??'';const c=r.category||'';const radio=f.querySelector(`input[name=category][value="${CSS.escape(c)}"]`);if(radio)radio.checked=true;else if(c){f.querySelector(`input[name=category][value="${CUSTOM_CAT}"]`).checked=true;f.elements.categoryCustom.value=c;}f.elements.amount.focus();}
   // --- Budget vs remaining header for the viewed month (spreadsheet '예산 항목 사용' + 일일지출 block).
   function allowance(remaining){const t=todayISO(),cur=t.slice(0,7);if(month<cur)return '—';const days=lastDay(month);const left=month===cur?days-Number(t.slice(8,10))+1:days;return money(Math.floor(Math.max(0,remaining)/Math.max(1,left)));}
   function budgetHead(varRows,active){
@@ -351,28 +372,23 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const kind=tab==='income'?'income':'expense';
     const budgetMap=kind==='expense'?new Map(records.filter(r=>r.kind==='budget'&&r.month===month).map(r=>[r.category,Number(r.amount)||0])):null;
     const filtered=chips('home:'+kind,kind==='income'?inc:varExp,budgetMap?{budgets:budgetMap}:{});
-    const tools=btn('templates','템플릿','text')+(kind==='expense'?btn('budgets','예산 설정','text'):'');
+    const tools=(kind==='expense'?btn('budgets','예산 설정','text'):'')+`<button type="button" class="tadd" data-ledger="new" data-value="${kind}" aria-label="${names[kind]} 추가">＋</button>`;
     // Fixed rows come from the 고정지출 항목 list (설정); the section links there instead of offering a refill.
     const manage=`<p class="fixed-manage">${btn('page','고정지출 항목 관리 ›','text','settings')}</p>`;
     const fixedHtml=fixedExp.length||records.some(r=>r.kind==='fixedItem')?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedExp))}</span></summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}${manage}</details>`:'';
-    const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+quickForm(kind)+rows(filtered.rows)+fixedHtml;
+    const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+rows(filtered.rows)+fixedHtml;
     return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
   }
-  function render(keepQuick=false){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
-    if(!keepQuick)stash();
+  function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
-    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,costDraft:quick.cost||{}};
+    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen};
     const ex=typeof window.extras==='function'?window.extras:null;
     app.innerHTML=page==='home'?home():`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
     goalSlot();
     if(page==='travel'){const t=currentTrip();if(t)loadMembers(t.id);}
-    if(focusQuick){focusQuick=false;$('#ledger-quick [name=amount]')?.focus();}
-    if(focusCost){focusCost=false;$('#ledger-cost [name=amount]')?.focus();}
     autofill().catch(e=>notify(e.message));
   }
   function dialog(title,html,closable=true){sheet.innerHTML=`<div class="panel-head"><h2 id="sheet-title">${title}</h2>${closable?btn('close','닫기','text'):''}</div>${html}`;if(!sheet.open)sheet.showModal();}
-  // Compact template picker: a pick prefills the inline row (templates themselves are managed in 설정).
-  function templates(){const list=records.filter(r=>r.kind==='template'&&r.target===tab);dialog('템플릿 불러오기',(list.length?`<div class="chips">${list.map(r=>btn('use',`＋ ${esc(r.label)} <small>${money(r.amount)}</small>`,'chip',r.id)).join('')}</div>`:empty('자주 쓰는 내역을 설정에서 등록하면 여기서 바로 불러올 수 있어요.'))+btn('page','설정에서 템플릿 관리 ›','text','settings'));}
   // Budget sheet: every variable-expense category with its budget for the viewed month, editable in place.
   // Sticky header = live 총 예산 (sum of inputs) + optional 예산 목표 (record kind 'budgetTotal' {month,amount}) + 배분 잔여 (target − sum);
   // each row shows the month's spend and live 잔액 so leftover can be moved between categories while keeping the total.
@@ -400,12 +416,14 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   }
   document.addEventListener('input',e=>{if(e.target.closest('#ledger-budgets'))budgetLive();});
   function editor(kind,r={},copy=false){
+    if(kind==='expense'||kind==='income')return entrySheet(kind,copy?{...r,id:undefined}:r);
     const extra=window.extras?.fields(kind,r,{esc,month,today:todayISO(),records,me:uid,members,tripId:currentTrip()?.id,nickname,categoryEmoji});
     if(extra){
       const original=kind==='tripCost' && r.id==null ? {tripId:currentTrip()?.id} : r;
       edit={kind,id:r.id,original,extra:true};
       // A shared trip's row itself is read-only for members (RLS); only its owner gets 삭제 here. Shared costs stay deletable by every member.
-      dialog(extra.title+(r.id==null?' 추가':' 수정'),`<form id="ledger-entry">${extra.fields}<p class="error" role="alert"></p><button class="primary">저장</button>${r.id==null||(kind==='trip'&&r.shared)?'':btn('delete','삭제','danger',r.id)}</form>`);
+      dialog(extra.title+(r.id==null?' 추가':' 수정'),`<form id="ledger-entry" class="entry">${extra.fields}<p class="error" role="alert"></p><div class="entry-actions">${r.id==null?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':(kind==='trip'&&r.shared)?'':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
+      $('#ledger-entry [name=label]')?.focus();
       return;
     }
     const budget=kind==='budget', target=kind==='template'?(r.target||tab):kind; edit={kind,target,id:copy?null:r.id,original:r}; const input=(label,name,type,v,attrs='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
@@ -425,20 +443,26 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     // 전체 tab category legend: highlight one category across every trip's stacked bar (no re-render; state lives on the card).
     case 'cat-hl':{const card=el.closest('.panel');if(!card)return;const on=card.dataset.hl===v?'':v;if(on)card.dataset.hl=on;else delete card.dataset.hl;card.querySelectorAll('rect.seg').forEach(n=>n.classList.toggle('hl',!!on&&n.dataset.cat===on));card.querySelectorAll('.lg').forEach(x=>x.setAttribute('aria-pressed',String(!!on&&x.dataset.value===on)));return;}
     case 'trip-add':tripAddOpen=!tripAddOpen;render();if(tripAddOpen)$('#ledger-trip-add [name=label]')?.focus();return;
-    case 'members-toggle':membersOpen=!membersOpen;render(true);return;
+    case 'members-toggle':membersOpen=!membersOpen;render();return;
     // Shared trips (owner): invite link dialog (token reused while active), copy, 링크 리셋 = revoke + new token; member chips ✕. Member: 나가기.
     case 'invite':{const t=tripById(v);if(!t||t.shared)return;const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);return;}
     case 'invite-copy':{const i=$('#invite-link');const url=i?.value||'';try{await navigator.clipboard.writeText(url);notify('초대 링크를 복사했어요');}catch{i?.select();notify('링크를 길게 눌러 복사해 주세요');}return;}
     case 'invite-reset':{if(!confirm('기존 초대 링크를 무효화하고 새 링크를 만들까요? 이미 참여한 멤버는 그대로 남아요.'))return;await call(()=>db.revokeInvite(v));const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);notify('새 초대 링크를 만들었어요');return;}
-    case 'member-remove':{const t=currentTrip();if(!t||t.shared)return;if(!confirm('이 멤버를 여행에서 내보낼까요? 그 사람이 기록한 비용은 여행에 남아요.'))return;await call(()=>db.removeMember(t.id,v));await loadMembers(t.id,true);if((members.get(String(t.id))||[]).length<2)membersOpen=false;render(true);notify('멤버를 내보냈어요');return;}
+    case 'member-remove':{const t=currentTrip();if(!t||t.shared)return;if(!confirm('이 멤버를 여행에서 내보낼까요? 그 사람이 기록한 비용은 여행에 남아요.'))return;await call(()=>db.removeMember(t.id,v));await loadMembers(t.id,true);if((members.get(String(t.id))||[]).length<2)membersOpen=false;render();notify('멤버를 내보냈어요');return;}
     case 'leave':{if(!confirm('이 여행에서 나갈까요? 내가 기록한 비용은 여행에 남아요.'))return;await call(()=>db.leaveTrip(v));members.delete(String(v));tripId='';membersOpen=false;await refresh();render();notify('여행에서 나왔어요');return;}
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
 
     case 'goal-edit':return goalEdit();
     case 'cat-edit':if(r&&el)catEdit(r,el);return;
     case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(nickname||'내 계정')}</small>${btn('logout','로그아웃','text')}</div>`);
-    case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'templates':return templates();case 'budgets':return budgetSheet();
-    case 'use':{if(!r)return;stash();const q=quickState(r.target);q.category=r.category||'';q.label=r.label||'';q.amount=r.amount??'';sheet.close();if(page!=='home'||tab!==r.target){page='home';tab=r.target;}focusQuick=true;return render(true);}
+    case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'budgets':return budgetSheet();
+    // 빠른 기록 chips inside the entry sheet: fill the inputs / edit the template in place (label · amount · category chips) / delete it.
+    case 'tpl-fill':return tplFill(r);
+    case 'tpl-edit':{if(!r)return;const strip=$('#ledger-entry .tchips');if(strip)strip.outerHTML=tplEditor(r);$('#ledger-entry [name=tplLabel]')?.focus();return;}
+    case 'tpl-cancel':{const box=$('#ledger-entry .tpl-form'),kind=$('#ledger-entry')?.dataset.kind;if(box&&kind)box.outerHTML=tplChips(kind)||'<div class="tchips"></div>';return;}
+    case 'tpl-save':{const f=$('#ledger-entry'),box=f?.querySelector('.tpl-form');if(!r||!box)return;const fields=Object.fromEntries(new FormData(f));const p={...r,label:String(fields.tplLabel||'').trim(),amount:Number(fields.tplAmount),category:resolveCat(fields,'tplCategory')};delete p.id;
+      if(!p.label||!p.category||!Number.isSafeInteger(p.amount)||p.amount<1)throw Error('내역, 금액, 카테고리를 확인해 주세요.');await quiet(p,r.id);box.outerHTML=tplChips(p.target)||'<div class="tchips"></div>';changed(['template']);notify('템플릿을 저장했어요.');return;}
+    case 'tpl-delete':{if(!r||!confirm('이 템플릿을 지울까요?'))return;const box=$('#ledger-entry .tpl-form');await quietRemove(r.id);if(box)box.outerHTML=tplChips(r.target)||'<div class="tchips"></div>';changed(['template']);notify('템플릿을 지웠어요.');return;}
     case 'brow-add':{const c=$('#bnew-cat'),a=$('#bnew-amt'),cat=c.value.trim(),amt=Number(a.value);if(!cat||!(amt>0)||!Number.isSafeInteger(amt))throw Error('카테고리와 금액을 입력해 주세요.');const ex=[...$('#brows').children].find(d=>d.dataset.cat===cat);if(ex)ex.querySelector('input').value=amt;else $('#brows').insertAdjacentHTML('beforeend',brow(cat,amt,sum(monthly('expense').filter(r=>r.flow!=='fixed'&&(r.category||'기타')===cat))));removedBudgets.delete(cat);c.value='';a.value='';c.focus();budgetLive();return;}
     case 'brow-remove':{const row=el.closest('.brow');removedBudgets.add(row.dataset.cat);row.remove();budgetLive();return;}
     // 지난달 예산 불러오기: previous month's category budgets + 목표 fill the inputs (rows added as needed); nothing is saved until 저장.
@@ -512,29 +536,27 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     if(nw&&[...nw.querySelectorAll('input')].some(i=>i.value.trim())){const o=read(nw);if(!valid(o))throw Error(fixed?'새 항목의 이름, 분류, 금액을 모두 입력해 주세요.':'새 항목의 이름과 납입액을 입력해 주세요.');ops.push(['POST',null,o]);}
     return ops;
   }
-  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-quick','ledger-budgets','ledger-icons','ledger-items','ledger-recurring','ledger-forgot','ledger-recover','ledger-sheet-link','ledger-nick','ledger-nick-inline','ledger-trip-add','ledger-cost'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-budgets','ledger-icons','ledger-items','ledger-recurring','ledger-forgot','ledger-recover','ledger-sheet-link','ledger-nick','ledger-nick-inline','ledger-trip-add'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';const fields=Object.fromEntries(new FormData(f));delete fields.continue;const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password,fields.nickname);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
     // Nickname: first-run blocking sheet (ledger-nick) or the inline editor in 설정 → 계정 (ledger-nick-inline). Member caches reload so chips pick the new name up.
     else if(f.id==='ledger-nick'||f.id==='ledger-nick-inline'){const r=await db.updateNickname(fields.nickname);nickname=String(r?.nickname||fields.nickname).trim();members.clear();delete sheet.dataset.block;sheet.close();render();notify('닉네임을 저장했어요.');}
     // Travel: inline 여행 추가 (below the tab strip) selects the new trip; inline 비용 추가 keeps the category and refocuses 금액.
     else if(f.id==='ledger-trip-add'){const [t]=await save(window.extras.payload('trip',fields,{}));tripAddOpen=false;if(t?.id!=null)tripId=String(t.id);render();notify('여행을 추가했어요.');}
-    else if(f.id==='ledger-cost'){const t=currentTrip();if(!t)throw Error('여행을 먼저 선택해 주세요.');const payload=window.extras.payload('tripCost',fields,{tripId:t.id});if(!(payload.amount>0))throw Error('금액을 확인해 주세요.');const kept=[f.elements.label.value,f.elements.amount.value];f.elements.label.value='';f.elements.amount.value='';if(f.elements.payer)f.elements.payer.value=uid;focusCost=true;
-      try{await save(payload);}catch(ex){[f.elements.label.value,f.elements.amount.value]=kept;focusCost=false;throw ex;}
-      // A custom category just typed becomes a selectable chip: move the draft onto it and clear the text box.
-      if(fields.category===window.extras.travel.CUSTOM&&quick.cost){quick.cost.category=payload.category;quick.cost.categoryCustom='';focusCost=true;render(true);}
-      notify('비용을 추가했어요.');}
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
     else if(f.id==='ledger-recover'){if(fields.password.length<8)throw Error('비밀번호는 8자 이상이어야 해요.');if(fields.password!==fields.password2)throw Error('두 비밀번호가 서로 달라요.');await db.updatePassword(fields.password);recovery=false;clearHash();notify('비밀번호를 바꿨어요.');await boot();}
-    else if(f.id==='ledger-quick'){const kind=f.dataset.tab;const payload={kind,date:fields.date,label:fields.label.trim(),category:fields.category.trim(),amount:Number(fields.amount)};if(kind==='expense')payload.flow='variable';if(!payload.label||!payload.category||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date))throw Error('날짜, 카테고리, 내역 이름을 입력해 주세요.');if(!Number.isSafeInteger(payload.amount)||payload.amount<1)throw Error('금액을 확인해 주세요.');
-      // Keep date + category for the next entry; clear label/amount and return focus to the amount field.
-      const kept=[f.elements.label.value,f.elements.amount.value];f.elements.label.value='';f.elements.amount.value='';focusQuick=true;
-      try{await save(payload);}catch(ex){[f.elements.label.value,f.elements.amount.value]=kept;focusQuick=false;throw ex;}
-      notify(`${names[kind]}을 추가했어요.`);}
     else if(f.id==='ledger-budgets'){const ops=budgetOps(f,fields);await batch(ops);sheet.close();notify(ops.length?'예산을 저장했어요.':'바뀐 내용이 없어요.');}
     else if(f.id==='ledger-icons'){const ops=iconOps(f);await batch(ops);notify(ops.length?'아이콘을 저장했어요.':'바뀐 내용이 없어요.');}
     else if(f.id==='ledger-items'||f.id==='ledger-recurring'){const ops=itemOps(f);await batch(ops);notify(ops.length?'항목을 저장했어요. 다음 달부터 새 금액으로 추가돼요.':'바뀐 내용이 없어요.');}
-    else if(edit.extra){const {kind,id,original}=edit;await save(window.extras.payload(kind,fields,original),id);sheet.close();notify('저장했어요.');}
+    // 저장 후 계속 (submitter name=continue): save, then reopen the same sheet with label/amount cleared and category/toggles kept.
+    else if(edit.extra){const {kind,id,original}=edit;const payload=window.extras.payload(kind,fields,original);const cont=id==null&&e.submitter?.name==='continue';await save(payload,id);
+      if(cont){const keep={tripId:payload.tripId,category:payload.category,timing:payload.timing,method:payload.method,payer:payload.payer,month:payload.month};editor(kind,keep);notify('저장했어요. 이어서 기록해요.');}else{sheet.close();notify('저장했어요.');}}
+    else if(edit.modal){const {kind,id,original}=edit;const category=resolveCat(fields);const payload={...original,date:fields.date,label:String(fields.label||'').trim(),category,amount:Number(fields.amount),kind};delete payload.id;delete payload.auto;
+      if(kind==='expense')payload.flow=fields.flow==='fixed'?'fixed':(original.flow==='fixed'&&!fields.flow?'fixed':'variable');
+      if(!payload.label||!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date)))throw Error('내역과 날짜를 입력해 주세요.');if(!category)throw Error('카테고리를 골라 주세요.');if(!Number.isSafeInteger(payload.amount)||payload.amount<1)throw Error('금액을 확인해 주세요.');
+      const q=quickState(kind);q.category=category;q.date=payload.date;const cont=id==null&&e.submitter?.name==='continue';
+      await save(payload,id);
+      if(cont){entrySheet(kind,{category,date:payload.date});notify(`${names[kind]}을 추가했어요. 이어서 기록해요.`);}else{sheet.close();notify(id==null?`${names[kind]}을 추가했어요.`:'저장했어요.');}}
     else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
   }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
   // App-shell service worker (sw.js beside index.html; scope ./). A waiting worker = a newer deploy: show a small toast whose
@@ -544,7 +566,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function swTrack(reg){const w=reg.waiting;if(w&&navigator.serviceWorker.controller){swWaiting=w;swToast();}reg.addEventListener('updatefound',()=>{const nw=reg.installing;nw?.addEventListener('statechange',()=>{if(nw.state==='installed'&&navigator.serviceWorker.controller){swWaiting=nw;swToast();}});});}
   function swRegister(){if(!('serviceWorker' in navigator)||window.donNoSW)return;let reloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swWaiting&&!reloading){reloading=true;location.reload();}});navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(swTrack).catch(()=>{});}
   window.donSW={register:swRegister,toast:swToast,waiting:()=>swWaiting};
-  sheets.init({records:sheetView,quiet,remove,notify,dialog,render:()=>render(true)});
+  sheets.init({records:sheetView,quiet,remove,notify,dialog,render:()=>render()});
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
   // Test hooks for the write log / revalidation merge (tests/submenus.js "Autofill OK" block): start a list fetch by hand, save without refresh.

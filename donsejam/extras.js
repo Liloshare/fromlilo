@@ -68,9 +68,9 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,costDraft={},today=''}) {
+  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today=''}) {
     const of = kind => records.filter(r=>r.kind===kind);
-    const add = (kind,label) => btn('new','＋ '+label,'text',kind);
+    const add = (kind,label) => `<button type="button" class="tadd" data-ledger="new" data-value="${esc(kind)}" aria-label="${esc(label)}">＋</button>`;
     const autoTag = r => r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
     const editRow = (r,label,value) => btn('edit',`<span>${esc(label)}${autoTag(r)}</span><strong>${esc(value)} ›</strong>`,'budget-row',r.id);
     const emoji = typeof categoryEmoji==='function'?categoryEmoji:(window.categoryEmoji||(()=>'🧾'));
@@ -203,19 +203,11 @@
       const picked=pick('travel:'+current.id,payers.rows);
       const shown=picked.rows, labels=[...[...payers.active].map(nameOf),...picked.active].map(esc).join(' · ');
       const listHead=(payers.active.size||picked.active.size)?`<div class="list-sum"><small>${labels} · ${shown.length}건 · 내 지출 ${money(total(mine(shown,me)))}</small><strong>${money(total(shown))}</strong></div>`:'';
-      // Inline add row: 분류 · 내역 · 금액 (· 지출자 select of member nicknames on shared trips) · ＋. Draft survives re-renders (costDraft).
-      const cats=[...new Set(costs.map(r=>r.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-      const d=costDraft||{};
-      let payerSel='';
-      if(shared){const opts=[...memb.filter(m=>m.member===me),...memb.filter(m=>m.member!==me)].map(m=>[m.member,m.displayName||'멤버']);if(!opts.some(o=>o[0]===me))opts.unshift([me,nickname||'나']);
-        payerSel=`<select name="payer" class="payer-select" aria-label="지출자">${opts.map(([v,l])=>`<option value="${esc(v)}" ${(d.payer||me)===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;}
-      // Category = chip picker (presets + this trip's extra categories + ＋ custom); the chips wrap to a second line at 375px.
-      const costForm=`<form id="ledger-cost" class="quick cost${shared?' shared':''}" aria-label="비용 추가">${catPicker(d.category||'',cats,emoji,esc,d.categoryCustom||'')}<input name="label" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(d.label||'')}"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(d.amount||'')}">${payerSel}<button class="primary add" aria-label="추가">＋</button><div class="cost-opts">${seg2('timing',TIMING,TIMING.includes(d.timing)?d.timing:TIMING_DEFAULT,'지출 시점',esc)}${seg2('method',METHOD,METHOD.includes(d.method)?d.method:METHOD_DEFAULT,'결제 수단',esc)}</div><p class="error" role="alert"></p></form>`;
       // Rows: emoji · label · (payer nickname, muted) · category pill · amount. Shared trips name every payer; private ones only non-나 payers.
       const tag=r=>((shared||!isMine(r,me))?`<em class="payer-tag" title="지출자">${esc(nameOf(payerKey(r)))}</em>`:'')+attrTags(r);
       return strip+addForm
         +`<section class="panel trip">${head}${popover}${totals}${picked.bar}${payers.bar}</section>`
-        +`<section class="panel trip-costs"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2></div>${listHead}${costForm}${list(shown,r=>txnRow(r,'expense',tag(r)))}</section>`;
+        +`<section class="panel trip-costs"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${add('tripCost','비용 추가')}</div></div>${listHead}${list(shown,r=>txnRow(r,'expense',tag(r)))}</section>`;
     }
     if (page==='stats') {
       const [y] = month.split('-').map(Number);
@@ -378,7 +370,8 @@
       case 'trip': fields=text('여행 이름','label')+`<div class="period-row">${input('출발일','date','date',today,'')}<label><span>귀국일 <small class="muted">(선택)</small></span><input name="endDate" type="date" value="${esc(r.endDate??'')}"></label></div>`+amt('여행 예산','budget',0); break;
       case 'tripCost': { const used=records.filter(x=>x.kind==='tripCost'&&String(x.tripId)===tid).map(x=>x.category); if(r.category)used.push(r.category);
         const picker=`<div class="field-label">분류</div>`+catPicker(String(r.category??''),used,typeof categoryEmoji==='function'?categoryEmoji:(()=>'🧾'),esc);
-        fields=common+picker+amt('실제 비용','amount',0)+payer+`<div class="cost-opts edit"><div class="seg2-label"><span>시점</span>${seg2('timing',TIMING,timingOf(r),'지출 시점',esc)}</div><div class="seg2-label"><span>수단</span>${seg2('method',METHOD,methodOf(r),'결제 수단',esc)}</div></div>`; break; }
+        const row=`<div class="entry-row"><input name="label" type="text" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(r.label??'')}" enterkeyhint="next"><input name="amount" type="number" required min="0" step="any" max="${Number.MAX_SAFE_INTEGER}" inputmode="numeric" placeholder="금액" aria-label="실제 비용 (원)" value="${esc(r.amount??'')}" enterkeyhint="done"></div>`;
+        fields=row+`<div class="entry-row sub cost-opts edit">${seg2('timing',TIMING,timingOf(r),'지출 시점',esc)}${seg2('method',METHOD,methodOf(r),'결제 수단',esc)}</div>`+payer+picker; break; }
       case 'asset': fields=period+common+select('분류','category',ASSET_CATEGORIES,'현금')+amt('월말 평가액','amount',0); break;
       case 'goal': fields=input('목표 연도','year','number',r.year??month.slice(0,4),'min="2000" max="2100" step="1"')+amt('연말목표자산','amount',0); break;
       case 'assetTarget': fields=select('분류','category',ASSET_CATEGORIES,'현금')+input('목표 비중 (%)','percent','number',r.percent??0,'min="0" max="100" step="1"'); break;
