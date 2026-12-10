@@ -7,7 +7,7 @@
     return [...groups].sort((a,b)=>b[1]-a[1]);
   };
   const percent = (n,d) => d ? `${Number((100*n/d).toFixed(1))}%` : '—';
-  const titles = {trip:'공동',tripCost:'공동 비용',asset:'자산',saving:'저축',investment:'투자',goal:'연말 목표',assetTarget:'자산 목표 구성비'};
+  const titles = {trip:'테마 예산',tripCost:'테마 예산 비용',asset:'자산',saving:'저축',investment:'투자',goal:'연말 목표',assetTarget:'자산 목표 구성비'};
   // Fixed 4-category split used by the 자산현황 '자산 구성 요약' block.
   const ASSET_CATEGORIES = ['현금','저축','연금','투자'];
   const pad2 = n => String(n).padStart(2,'0');
@@ -92,7 +92,7 @@
     if(v===CUSTOM && !custom) form.elements.purposeCustom?.focus();
   };
   // The create form (#ledger-trip-add, submit handled by app.js): fields + 함께 쓸 사람 초대 toggle + one 만들기 button.
-  const tripAddForm = ({esc=esc0, today='', emoji=()=>'🧾'}={}) => `<form id="ledger-trip-add" class="entry trip-form" aria-label="공동 추가">${tripFields({},{esc,today,emoji,invite:true})}<p class="error" role="alert"></p><div class="entry-actions"><button class="primary">만들기</button></div></form>`;
+  const tripAddForm = ({esc=esc0, today='', emoji=()=>'🧾'}={}) => `<form id="ledger-trip-add" class="entry trip-form" aria-label="테마 예산 추가">${tripFields({},{esc,today,emoji,invite:true})}<p class="error" role="alert"></p><div class="entry-actions"><button class="primary">만들기</button></div></form>`;
   // Trip period: date = 출발, optional endDate = 귀국 (legacy trips have date only). nights = whole days between, days = nights + 1.
   const dayOf = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||'')); return m ? Date.UTC(+m[1], +m[2]-1, +m[3]) : NaN; };
   const shortDate = s => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(s||'')); return m ? `${Number(m[1])}.${Number(m[2])}` : String(s||''); };
@@ -255,7 +255,7 @@
       // Header line: ✈︎ name · date · 👥 N명 (shared only; tap = member popover). Tools: owner 수정 / 초대 / 삭제, member 나가기 — RLS enforces it.
       const ICON={edit:'<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>',invite:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M18 8v6M15 11h6"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',leave:'<path d="M10 4H5v16h5M14 8l5 4-5 4M19 12H9"/>'};
       const ibtn=(action,label,icon,value)=>`<button type="button" class="ibtn" data-ledger="${action}" data-value="${esc(value)}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
-      const tools=owner?ibtn('edit','공동 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','공동 삭제','del',current.id):ibtn('leave','나가기','leave',current.id);
+      const tools=owner?ibtn('edit','테마 예산 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','테마 예산 삭제','del',current.id):ibtn('leave','나가기','leave',current.id);
       const memBtn=shared?`<button type="button" class="mem-toggle" data-ledger="members-toggle" data-value="${esc(current.id)}" aria-expanded="${!!membersOpen}">👥 ${memb.length||'…'}명</button>`:'';
       // Header (v12, two lines): line 1 = name (wraps, never truncated) + right-aligned tools; line 2 (`.tt-sub`, small muted) = period
       // ('3.2–3.8 · 6박 7일', same day '3.2 · 당일', legacy plain date) · 👥 N명 — rendered only when there is a date or the group is shared.
@@ -491,7 +491,7 @@
       if(k==='percent'&&(data[k]<0||data[k]>100))throw Error('비중은 0~100 사이여야 해요.');
       if(!['gain','year','percent'].includes(k)&&data[k]<0)throw Error('금액을 확인해 주세요.');
     }
-    if(kind==='tripCost' && !data.tripId)throw Error('공동을 먼저 선택해 주세요.');
+    if(kind==='tripCost' && !data.tripId)throw Error('테마 예산을 먼저 선택해 주세요.');
     return data;
   };
   extras.metrics = metrics;

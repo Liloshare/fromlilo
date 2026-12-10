@@ -31,7 +31,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   let theme='';
   // Shared trips (supabase/sharing.sql): `uid` = my auth user id (payer key on shared trips); `members` caches tripMembers() per trip id
   // ([] = loading/unknown, owner first once loaded); a pending ?join= token waits in sessionStorage until the user is signed in.
-  let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='공동 초대를 수락하려면 로그인하세요';
+  let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='테마 예산 초대를 수락하려면 로그인하세요';
   const pendingJoin=()=>{try{return sessionStorage.getItem(JOIN_KEY)||'';}catch{return '';}};
   function captureJoin(){try{const u=new URL(location.href),t=u.searchParams.get('join');if(!t)return;sessionStorage.setItem(JOIN_KEY,t);u.searchParams.delete('join');history.replaceState(null,'',u.pathname+u.search+u.hash);}catch{}}
   // Payer key → label: '나' for a blank/'나' payer (private trips), my nickname for my uid (shared trips), a member's nickname from the
@@ -243,12 +243,12 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     try{
       const {tripId:id}=await db.acceptInvite(token);
       members.delete(String(id)); await refresh();
-      page='travel'; tripId=String(id); render(); window.scrollTo(0,0); notify('공동에 참여했어요');
+      page='travel'; tripId=String(id); render(); window.scrollTo(0,0); notify('테마 예산에 참여했어요');
     }catch(e){notify(e.message);}
   }
   // First-run nickname prompt (no user_metadata.nickname yet): a blocking sheet shown once per session; saving → updateUser({data:{nickname}}).
   const NICK_FORM=(id,value='')=>`<form id="${id}" class="nick-form"><label>닉네임<input name="nickname" type="text" required minlength="2" maxlength="12" pattern=".{2,12}" autocomplete="nickname" value="${esc(value)}" placeholder="2~12자"></label><p class="error" role="alert"></p><button class="primary">저장</button></form>`;
-  function askNickname(){if(!email||nickname||nickAsked||recovery)return;nickAsked=true;sheet.dataset.block='1';dialog('닉네임을 정해주세요',`<p class="hint">공동 예산을 함께 쓰는 멤버에게 이메일 대신 보여줄 이름이에요.</p>${NICK_FORM('ledger-nick')}`,false);$('#ledger-nick [name=nickname]')?.focus();}
+  function askNickname(){if(!email||nickname||nickAsked||recovery)return;nickAsked=true;sheet.dataset.block='1';dialog('닉네임을 정해주세요',`<p class="hint">테마 예산을 함께 쓰는 멤버에게 이메일 대신 보여줄 이름이에요.</p>${NICK_FORM('ledger-nick')}`,false);$('#ledger-nick [name=nickname]')?.focus();}
   sheet.addEventListener('cancel',e=>{if(sheet.dataset.block)e.preventDefault();});
   const SPACE='<div class="rings" aria-hidden="true"><svg viewBox="0 0 400 400" width="400" height="400"><g class="orb"><circle cx="200" cy="200" r="72"/><circle cx="200" cy="200" r="114"/><circle cx="200" cy="200" r="158"/></g><path class="moon" d="M236 330a32 32 0 1 1-28-49 26 26 0 0 0 28 49z"/><g class="orbit o1"><circle cx="272" cy="200" r="5" fill-opacity=".7"/></g><g class="orbit o2"><g transform="translate(200,86)"><circle r="7" fill-opacity=".45"/><ellipse rx="14" ry="4" transform="rotate(-24)" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/></g></g><g class="orbit o3"><circle cx="42" cy="200" r="3.5" fill-opacity=".3"/><g transform="translate(300,315)" fill-opacity=".45"><circle r="1.6"/><circle cx="7" cy="-4" r="1.2"/><circle cx="3" cy="7" r="1"/></g></g><g class="orbit o4"><circle cx="200" cy="314" r="9" fill-opacity=".35"/></g><g class="orbit o5"><circle cx="128" cy="200" r="3" fill-opacity=".6"/></g></svg></div>';
   // Legal pages (static/privacy.html, static/terms.html) — linked from the login footer, the signup consent line and the bottom of 설정.
@@ -501,7 +501,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'invite-copy':{const i=$('#invite-link');const url=i?.value||'';try{await navigator.clipboard.writeText(url);notify('초대 링크를 복사했어요');}catch{i?.select();notify('링크를 길게 눌러 복사해 주세요');}return;}
     case 'invite-reset':{if(!confirm('기존 초대 링크를 무효화하고 새 링크를 만들까요? 이미 참여한 멤버는 그대로 남아요.'))return;await call(()=>db.revokeInvite(v));const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);notify('새 초대 링크를 만들었어요');return;}
     case 'member-remove':{const t=currentTrip();if(!t||t.shared)return;if(!confirm('이 멤버를 내보낼까요? 그 사람이 기록한 비용은 그대로 남아요.'))return;await call(()=>db.removeMember(t.id,v));await loadMembers(t.id,true);if((members.get(String(t.id))||[]).length<2)membersOpen=false;render();notify('멤버를 내보냈어요');return;}
-    case 'leave':{if(!confirm('이 공동에서 나갈까요? 내가 기록한 비용은 그대로 남아요.'))return;await call(()=>db.leaveTrip(v));members.delete(String(v));tripId='';membersOpen=false;await refresh();render();notify('공동에서 나왔어요');return;}
+    case 'leave':{if(!confirm('이 테마 예산에서 나갈까요? 내가 기록한 비용은 그대로 남아요.'))return;await call(()=>db.leaveTrip(v));members.delete(String(v));tripId='';membersOpen=false;await refresh();render();notify('테마 예산에서 나왔어요');return;}
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
 
     case 'goal-edit':return goalEdit();
@@ -526,16 +526,16 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     // 고정지출/저축·투자 항목 (설정): 중지/재개 toggles generation for future months; 삭제 removes the item (existing month rows stay).
     case 'item-toggle':{if(!r)return;const p={...r,active:r.active===false};delete p.id;await save(p,r.id);notify(p.active?'항목을 다시 켰어요.':'항목을 중지했어요. 다음 달부터 추가되지 않아요.');return;}
     case 'item-delete':if(!r)return;if(!confirm('이 항목을 지울까요? 이미 기록된 달의 내역은 그대로 남아요.'))return;await remove(r.id);notify('항목을 지웠어요.');return;
-    case 'delete':if(r?.kind==='trip'&&r.shared){notify('공동 소유자만 삭제할 수 있어요.');return;}if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;if(r?.kind==='trip'){tripId='';members.delete(String(v));}await remove(v);sheet.close();notify('삭제했어요.');return;
+    case 'delete':if(r?.kind==='trip'&&r.shared){notify('테마 예산 소유자만 삭제할 수 있어요.');return;}if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;if(r?.kind==='trip'){tripId='';members.delete(String(v));}await remove(v);sheet.close();notify('삭제했어요.');return;
     case 'logout':await db.logout();reset();return;
     case 'sw-update':if(swWaiting)swWaiting.postMessage({type:'SKIP_WAITING'});else location.reload();return;
     case 'sw-toast-close':document.getElementById('sw-toast')?.remove();return;
   }}
   // Invite dialog: the link is <this page>?join=<token> (https://fromlilo.com/donsejam/?join=… in production).
   function inviteDialog(id,token){const url=inviteUrl(token,location.origin+location.pathname);dialog('함께 쓸 사람 초대하기',`<p class="hint">링크를 연 사람이 멤버가 되어 비용을 함께 기록해요.</p><div class="invite-row"><input id="invite-link" type="text" readonly value="${esc(url)}" aria-label="초대 링크">${btn('invite-copy','복사','primary')}</div><p class="muted">${btn('invite-reset','링크 리셋','text',id)} · 이전 링크는 더 쓸 수 없어요.</p>`);}
-  // 공동 만들기 modal: extras.tripAddForm (목적 · 이름 · 기간 · 예산 · 카테고리 템플릿 · 초대 toggle) in a tall dialog; submit = the ledger-trip-add handler.
+  // 테마 예산 만들기 modal: extras.tripAddForm (목적 · 이름 · 기간 · 예산 · 카테고리 템플릿 · 초대 toggle) in a tall dialog; submit = the ledger-trip-add handler.
   // `purpose` (the selected theme) preselects the 목적 chip — custom themes go through the ＋ 추가 chip + text.
-  function tripCreate(purpose=''){const ex=window.extras?.purposes;if(!ex)return;dialog('공동 만들기',ex.tripAddForm({esc,today:todayISO(),emoji:categoryEmoji}));sheet.classList.add('tall');
+  function tripCreate(purpose=''){const ex=window.extras?.purposes;if(!ex)return;dialog('테마 예산 만들기',ex.tripAddForm({esc,today:todayISO(),emoji:categoryEmoji}));sheet.classList.add('tall');
     const f=$('#ledger-trip-add');if(f&&purpose){const preset=ex.PURPOSE_NAMES.includes(purpose);const radio=f.querySelector(`[name=purpose][value="${preset?purpose:ex.CUSTOM_PURPOSE_VALUE}"]`);if(radio){radio.checked=true;if(!preset)f.elements.purposeCustom.value=purpose;ex.tripFormSync(f,categoryEmoji,esc);}}
     $('#ledger-trip-add [name=label]')?.focus();}
   // Purpose chips in the create/edit form: re-sync hints, date wording and the category template when the purpose changes.
@@ -602,8 +602,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password,fields.nickname);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
     // Nickname: first-run blocking sheet (ledger-nick) or the inline editor in 설정 → 계정 (ledger-nick-inline). Member caches reload so chips pick the new name up.
     else if(f.id==='ledger-nick'||f.id==='ledger-nick-inline'){const r=await db.updateNickname(fields.nickname);nickname=String(r?.nickname||fields.nickname).trim();members.clear();delete sheet.dataset.block;sheet.close();render();notify('닉네임을 저장했어요.');}
-    // 공동 만들기 (welcome screen or ＋ modal): selects the new group; with 함께 쓸 사람 초대 on, the invite link dialog opens right away.
-    else if(f.id==='ledger-trip-add'){const invite=!!fields.invite;let opt=null;const p=save(window.extras.payload('trip',fields,{}),undefined,{staged:([r])=>{opt=r;}});tripAddOpen=false;if(opt?.id!=null)tripId=String(opt.id);sheet.close();render();notify('공동을 만들었어요.');const [t]=await p;if(t?.id!=null&&tripId===String(opt?.id))tripId=String(t.id);
+    // 테마 예산 만들기 (welcome screen or ＋ modal): selects the new group; with 함께 쓸 사람 초대 on, the invite link dialog opens right away.
+    else if(f.id==='ledger-trip-add'){const invite=!!fields.invite;let opt=null;const p=save(window.extras.payload('trip',fields,{}),undefined,{staged:([r])=>{opt=r;}});tripAddOpen=false;if(opt?.id!=null)tripId=String(opt.id);sheet.close();render();notify('테마 예산을 만들었어요.');const [t]=await p;if(t?.id!=null&&tripId===String(opt?.id))tripId=String(t.id);
       if(invite&&t?.id!=null){try{const {token}=await db.createInvite(t.id);inviteDialog(t.id,token);}catch(ex){notify('초대 링크를 만들지 못했어요: '+ex.message);}}}
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
