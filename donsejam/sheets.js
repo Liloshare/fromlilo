@@ -3,7 +3,7 @@
 // The OAuth access token only ever lives in memory + localStorage (≤1 h, this browser only); Supabase stores one
 // record kind='sheetLink' {spreadsheetId, title, lastSyncAt, autoSync, loginHint}. Tokens are never logged.
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { layoutRequests, COMPUTED_TITLES, BUDGET_ITEM, LEGACY_TITLES } from './sheets-layout.js';
+import { layoutRequests, COMPUTED_TITLES, BUDGET_ITEM, LEGACY_TITLES, RAW_TRIPS } from './sheets-layout.js';
 export { COMPUTED_TITLES };
 
 // userinfo.email (non-sensitive) lets us remember which Google account consented → login_hint for silent re-auth.
@@ -30,11 +30,12 @@ export const TABS = [
     rows: R => of(R, 'asset').sort(cmp('month', 'category', 'label')).map(r => [str(r.month), str(r.label), str(r.category), num(r.amount), str(r.id)]) },
   { title: '저축·투자', kinds: ['saving', 'investment'], header: ['월', '종류', '항목', '납입액', '이자·손익', 'ID'],
     rows: R => [...of(R, 'saving'), ...of(R, 'investment')].sort(cmp('month', 'kind', 'label')).map(r => [str(r.month), r.kind === 'saving' ? '저축' : '투자', str(r.label), num(r.contribution), num(r.gain), str(r.id)]) },
-  { title: '공동', kinds: ['trip', 'tripCost'], header: ['공동', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유'],
+  { title: RAW_TRIPS, kinds: ['trip', 'tripCost'], header: ['이름', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유'],
     rows: R => {
       // Shared groups (초대하기) export too; the 공유 column marks rows of a group someone else owns (Y) vs my own (N). 목적 = trip.purpose (legacy → 여행).
       // app.js hands records with payer already resolved to a display name ('나' for me), so uids never reach the sheet.
-      // 시점 (사전/현장) and 수단 (현금/카드) are written resolved — a missing attribute is the default (현장 · 카드) — so 공동요약 can SUMIFS on them.
+      // 시점 (사전/현장) and 수단 (현금/카드) are written resolved — a missing attribute is the default (현장 · 카드) — so 테마 예산 요약 can SUMIFS on them.
+      // The budget marker row is always written as the CURRENT label (BUDGET_ITEM = 예산 설정); legacy 공동 예산/여행 예산 rows vanish on export.
       const trips = of(R, 'trip').sort(cmp('date', 'label')), out = [], purpose = t => str(t.purpose).trim() || '여행';
       for (const t of trips) {
         const shared = t.shared ? 'Y' : 'N';
@@ -56,7 +57,7 @@ export const TABS = [
 export const TAB_TITLES = TABS.map(t => t.title);
 export const tabsFor = kind => TABS.filter(t => t.kinds.includes(kind)).map(t => t.title);
 export const tabValues = (title, records) => { const t = TABS.find(x => x.title === title); return t ? [t.header, ...t.rows(records)] : null; };
-const quote = title => `'${title.replace(/'/g, "''")}'`;
+const quote = title => `'${title.replace(/'/g, "''")}'`; // every A1 range is quoted — '테마 예산' contains a space
 // Full export plan for the given tabs: clear each tab, then write header + rows from A1. Values go in RAW so
 // dates/months stay text ("2030-05-04") — the computed tabs match them with SUMIFS text keys; numbers stay numeric.
 export function exportPlan(records, titles = TAB_TITLES) {
@@ -85,7 +86,7 @@ export async function sheetsRequest(path, { method = 'GET', body, token, fetch: 
     res = await fetchImpl(API + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   } catch { throw Error('구글 시트에 연결하지 못했어요. 네트워크를 확인해 주세요.'); }
   if (!res.ok) {
-    // `detail` = Google's own error text (e.g. "Unable to parse range: '공동'!A:Z") for console.warn only — never shown in the UI.
+    // `detail` = Google's own error text (e.g. "Unable to parse range: '테마 예산'!A:Z") for console.warn only — never shown in the UI.
     let detail = ''; try { detail = str(await res.text()).slice(0, 300); } catch { /* ignore */ }
     const e = Error(messageFor(res.status)); e.status = res.status; e.detail = detail; throw e;
   }
@@ -98,8 +99,8 @@ export async function createSpreadsheet(opts, title = SHEET_TITLE) {
   const data = await sheetsRequest('?fields=spreadsheetId,properties.title', { ...opts, method: 'POST', body });
   return { spreadsheetId: data.spreadsheetId, title: data.properties?.title || title };
 }
-// Read title + existing tabs (validates access); renames a legacy raw tab (여행 → 공동, LEGACY_TITLES) instead of adding a duplicate, then
-// adds any missing tab with a frozen header row. Legacy computed tabs (여행요약) are deleted and rebuilt by applyLayout.
+// Read title + existing tabs (validates access); renames a legacy raw tab (여행/공동 → 테마 예산, LEGACY_TITLES) instead of adding a duplicate,
+// then adds any missing tab with a frozen header row. Legacy computed tabs (여행요약/공동요약) are deleted and rebuilt by applyLayout.
 export async function ensureTabs(spreadsheetId, opts) {
   const meta = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}?fields=properties.title,sheets.properties(sheetId,title)`, opts);
   const have = new Set((meta.sheets || []).map(s => s.properties?.title));
@@ -127,9 +128,9 @@ export async function pushTabs(spreadsheetId, records, titles, opts) {
 }
 // Auto-sync write with self-healing tabs. `known` caches the tab titles confirmed to exist for `spreadsheetId` (one
 // spreadsheets.get per session, not per save). A tab we never confirmed → ensureTabs first (idempotent; renames a legacy
-// 여행 tab, adds missing ones). A 400 on a confirmed tab means the cache is stale (user deleted/renamed a tab) → re-check
-// once and retry the write once. Root cause this fixes: the raw tab was renamed 여행 → 공동 in the app, but only link /
-// full export ran ensureTabs, so on an already-linked sheet every values:batchClear on '공동'!A:Z returned 400.
+// 여행/공동 tab, adds missing ones). A 400 on a confirmed tab means the cache is stale (user deleted/renamed a tab) → re-check
+// once and retry the write once. Root cause this fixes: the raw tab was renamed 여행 → 공동 (now 테마 예산) in the app, but only link /
+// full export ran ensureTabs, so on an already-linked sheet every values:batchClear on the renamed tab returned 400.
 export async function syncTabs(spreadsheetId, records, titles, opts, known = { id: '', tabs: new Set() }) {
   const confirm = async () => { const info = await ensureTabs(spreadsheetId, opts); known.id = spreadsheetId; known.tabs = new Set(TAB_TITLES); return info; };
   let ensured = false;
@@ -141,7 +142,7 @@ export async function syncTabs(spreadsheetId, records, titles, opts, known = { i
     return pushTabs(spreadsheetId, records, titles, opts);
   }
 }
-// Computed tabs (월별요약 · 자산현황 · 변동지출분석 · 여행요약) + raw tab styling (month/trip filters, hidden 자산·저축·투자, tab order), in one batchUpdate. Reads the current
+// Computed tabs (월별요약 · 자산현황 · 변동지출분석 · 테마 예산 요약) + raw tab styling (month/trip filters, hidden 자산·저축·투자, tab order), in one batchUpdate. Reads the current
 // {title, sheetId} list first so a previous export's computed tabs are deleted and rebuilt (charts included).
 export async function applyLayout(spreadsheetId, records, opts, now = new Date()) {
   const meta = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`, opts);

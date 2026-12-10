@@ -366,7 +366,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function analysis(){
     const M=window.extras?.metrics; if(typeof M!=='function')return panel('분석',empty('분석 모듈을 불러올 수 없어요.'));
     const m=M(records,month,uid);
-    const parts=[['변동지출',m.variable,'s0'],['고정지출',m.fixed,'s1'],['공동지출',m.travel,'s2'],['저축',m.saving,'s3'],['투자',m.investment,'s4']].filter(p=>p[2]!=='s2'||p[1]>0);
+    const parts=[['변동지출',m.variable,'s0'],['고정지출',m.fixed,'s1'],['테마 예산 지출',m.travel,'s2'],['저축',m.saving,'s3'],['투자',m.investment,'s4']].filter(p=>p[2]!=='s2'||p[1]>0);
     const spent=parts.reduce((n,p)=>n+p[1],0), rest=m.income-spent, base=m.income||spent;
     const pct=v=>base?Math.round(1000*v/base)/10+'%':'—';
     const segs=[...parts,...(rest>0?[['잔여',rest,'s5']]:[])];

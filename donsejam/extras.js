@@ -203,7 +203,7 @@
       const line=(parts)=>`<div class="trip-line">${parts.filter(Boolean).join(' · ')}</div>`;
       const kv=(k,v,cls='')=>`<span>${k} <b class="${cls}">${v}</b></span>`;
       // Welcome (no groups yet): headline + the create flow inline.
-      if(!allTrips.length) return strip+`<section class="panel trip-empty trip-welcome"><h2 class="welcome-title">예산을 공동으로 관리해보세요</h2><p class="welcome-sub">여행·모임·데이트·기념일 예산을 함께 기록해요.</p>${addForm}</section>`;
+      if(!allTrips.length) return strip+`<section class="panel trip-empty trip-welcome"><h2 class="welcome-title">테마별로 예산을 관리해보세요</h2><p class="welcome-sub">여행·모임·데이트·기념일 예산을 함께 기록해요.</p>${addForm}</section>`;
       if(isAll){
         // 전체 = analysis page over the selected theme's groups (date desc): one-line summary → 테마별 총 지출 (SVG bars, my share = darker inner bar) →
         // 카테고리 비교 (stacked SVG bars, top 6 categories + 기타, tap a legend chip to highlight) → 사전 vs 현장 / 현금 vs 카드
@@ -296,7 +296,7 @@
       const avg=key=>annual(key)/12;
       const summaryDefs=[
         {label:'수입',key:'income'},{label:'고정지출',key:'fixed'},{label:'변동지출',key:'variable'},
-        {label:'공동지출',key:'travel'},{label:'총지출',key:'totalExpense'},{label:'저축·투자',key:'saveInvest'},
+        {label:'테마 예산 지출',key:'travel'},{label:'총지출',key:'totalExpense'},{label:'저축·투자',key:'saveInvest'},
         {label:'순현금흐름',key:'net'},{label:'저축률',rate:['saveInvest','income']},{label:'지출률',rate:['totalExpense','income']},
         {label:'총자산',key:'assetTotal'},{label:'투자평가액',key:'investVal'},
       ];
