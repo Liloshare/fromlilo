@@ -12,13 +12,15 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const money = n => new Intl.NumberFormat('ko-KR').format(Number(n)||0)+'원';
   // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
-  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'공동',stats:'통계'};
+  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'테마 예산',stats:'통계'};
   let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', authNote='', recovery=db.isRecoveryUrl(), booting=false;
   // Nickname (auth user_metadata.nickname): required at signup; accounts without one (Google sign-in, older accounts) get a blocking
   // prompt once per session (`nickAsked`). It is the only name other trip members ever see — emails stay in 설정 → 계정.
   let nickname='', nickAsked=false;
   // Travel page UI state: `tripId` '' = latest trip, 'all' = the 전체 tab; the inline add form and the member popover toggle.
   let tripAddOpen=false, membersOpen=false;
+  // 테마 예산 index: `theme` = the selected purpose ('' = follow the selected group, else the most recently created group's purpose).
+  let theme='';
   // Shared trips (supabase/sharing.sql): `uid` = my auth user id (payer key on shared trips); `members` caches tripMembers() per trip id
   // ([] = loading/unknown, owner first once loaded); a pending ?join= token waits in sessionStorage until the user is signed in.
   let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='공동 초대를 수락하려면 로그인하세요';
@@ -111,7 +113,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     }catch(e){goalSlot();notify(e.message);}
   }
   function notify(text){ const n=$('#notice'); n.textContent=text; clearTimeout(timer); timer=setTimeout(()=>n.textContent='',4800); }
-  function reset(){ revision++; tripId=''; tripAddOpen=false; membersOpen=false; email=''; uid=''; nickname=''; nickAsked=false; members.clear(); stale=false; syncing(false); cache.clear(); sheets.reset(); records=[]; writeLog.length=0; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; delete sheet.dataset.block; sheet.close(); sheet.innerHTML=''; render(); }
+  function reset(){ revision++; tripId=''; theme=''; tripAddOpen=false; membersOpen=false; email=''; uid=''; nickname=''; nickAsked=false; members.clear(); stale=false; syncing(false); cache.clear(); sheets.reset(); records=[]; writeLog.length=0; page='home'; tab='expense'; signup=false; authNote=''; month=todayISO().slice(0,7); edit=null; delete sheet.dataset.block; sheet.close(); sheet.innerHTML=''; render(); }
   // Data layer (api.js). Any 401 while signed in drops the session, as the old fetch helper did.
   async function call(fn){try{return await fn();}catch(e){if(e.status===401&&email)reset();throw e;}}
   const verbs={POST:(id,data)=>db.createRecord(data),PUT:(id,data)=>db.updateRecord(id,data),DELETE:id=>db.deleteRecord(id)};
@@ -418,9 +420,10 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   }
   function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
-    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen};
+    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen};
     const ex=typeof window.extras==='function'?window.extras:null;
-    app.innerHTML=page==='home'?home():`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    // 테마 예산 (travel) has no title row: the theme index is the first thing on the page.
+    app.innerHTML=page==='home'?home():(page==='travel'?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
     goalSlot();
     if(page==='travel'){const t=currentTrip();if(t)loadMembers(t.id);}
     autofill().catch(e=>notify(e.message));
@@ -478,10 +481,12 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'page':sheet.close();page=v;tripId='';tripAddOpen=false;membersOpen=false;render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
     // Travel tab strip: pick a trip (or 전체); ＋ toggles the inline add form; 👥 N명 toggles the member popover in the header.
     case 'trip-tab':tripId=v;tripAddOpen=false;membersOpen=false;render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
+    // Theme tile: switch theme, default group = the most recent one in it (tripId '' → extras picks it).
+    case 'theme-tab':theme=v;tripId='';tripAddOpen=false;membersOpen=false;render();return;
     // 전체 tab category legend: highlight one category across every trip's stacked bar (no re-render; state lives on the card).
     case 'cat-hl':{const card=el.closest('.panel');if(!card)return;const on=card.dataset.hl===v?'':v;if(on)card.dataset.hl=on;else delete card.dataset.hl;card.querySelectorAll('rect.seg').forEach(n=>n.classList.toggle('hl',!!on&&n.dataset.cat===on));card.querySelectorAll('.lg').forEach(x=>x.setAttribute('aria-pressed',String(!!on&&x.dataset.value===on)));return;}
     // ＋ opens the one-screen create flow as a tall modal (same form as the welcome screen).
-    case 'trip-add':return tripCreate();
+    case 'trip-add':return tripCreate(v);
     case 'members-toggle':membersOpen=!membersOpen;render();return;
     // Shared trips (owner): invite link dialog (token reused while active), copy, 링크 리셋 = revoke + new token; member chips ✕. Member: 나가기.
     case 'invite':{const t=tripById(v);if(!t||t.shared)return;const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);return;}
@@ -519,7 +524,10 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Invite dialog: the link is <this page>?join=<token> (https://fromlilo.com/donsejam/?join=… in production).
   function inviteDialog(id,token){const url=inviteUrl(token,location.origin+location.pathname);dialog('함께 쓸 사람 초대하기',`<p class="hint">링크를 연 사람이 멤버가 되어 비용을 함께 기록해요.</p><div class="invite-row"><input id="invite-link" type="text" readonly value="${esc(url)}" aria-label="초대 링크">${btn('invite-copy','복사','primary')}</div><p class="muted">${btn('invite-reset','링크 리셋','text',id)} · 이전 링크는 더 쓸 수 없어요.</p>`);}
   // 공동 만들기 modal: extras.tripAddForm (목적 · 이름 · 기간 · 예산 · 카테고리 템플릿 · 초대 toggle) in a tall dialog; submit = the ledger-trip-add handler.
-  function tripCreate(){const ex=window.extras?.purposes;if(!ex)return;dialog('공동 만들기',ex.tripAddForm({esc,today:todayISO(),emoji:categoryEmoji}));sheet.classList.add('tall');$('#ledger-trip-add [name=label]')?.focus();}
+  // `purpose` (the selected theme) preselects the 목적 chip — custom themes go through the ＋ 추가 chip + text.
+  function tripCreate(purpose=''){const ex=window.extras?.purposes;if(!ex)return;dialog('공동 만들기',ex.tripAddForm({esc,today:todayISO(),emoji:categoryEmoji}));sheet.classList.add('tall');
+    const f=$('#ledger-trip-add');if(f&&purpose){const preset=ex.PURPOSE_NAMES.includes(purpose);const radio=f.querySelector(`[name=purpose][value="${preset?purpose:ex.CUSTOM_PURPOSE_VALUE}"]`);if(radio){radio.checked=true;if(!preset)f.elements.purposeCustom.value=purpose;ex.tripFormSync(f,categoryEmoji,esc);}}
+    $('#ledger-trip-add [name=label]')?.focus();}
   // Purpose chips in the create/edit form: re-sync hints, date wording and the category template when the purpose changes.
   document.addEventListener('change',e=>{const t=e.target;if((t.name==='purpose'||t.name==='purposeCustom')&&t.closest('form'))window.extras?.purposes?.tripFormSync(t.closest('form'),categoryEmoji,esc);});
   // Budget sheet save: upsert per category for the viewed month (and the rest of the year if asked); blank/0 or ✕ deletes.
@@ -593,7 +601,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     else if(f.id==='ledger-icons'){const ops=iconOps(f);await batch(ops);notify(ops.length?'아이콘을 저장했어요.':'바뀐 내용이 없어요.');}
     else if(f.id==='ledger-items'||f.id==='ledger-recurring'){const ops=itemOps(f);await batch(ops);notify(ops.length?'항목을 저장했어요. 다음 달부터 새 금액으로 추가돼요.':'바뀐 내용이 없어요.');}
     // 저장 후 계속 (submitter name=continue): save, then reopen the same sheet with label/amount cleared and category/toggles kept.
-    else if(edit.extra){const {kind,id,original}=edit;const payload=window.extras.payload(kind,fields,original);const cont=id==null&&e.submitter?.name==='continue';const p=save(payload,id);
+    else if(edit.extra){const {kind,id,original}=edit;const payload=window.extras.payload(kind,fields,original);const cont=id==null&&e.submitter?.name==='continue';const p=save(payload,id);if(kind==='trip'&&id!=null){tripId=String(id);theme='';}
       if(cont){const keep={tripId:payload.tripId,category:payload.category,timing:payload.timing,method:payload.method,payer:payload.payer,month:payload.month};editor(kind,keep);notify('저장했어요. 이어서 기록해요.');}else{sheet.close();notify('저장했어요.');} await p;}
     else if(edit.modal){const {kind,id,original}=edit;const category=resolveCat(fields);const payload={...original,date:fields.date,label:String(fields.label||'').trim(),category,amount:Number(fields.amount),kind};delete payload.id;delete payload.auto;
       if(kind==='expense')payload.flow=fields.flow==='fixed'?'fixed':(original.flow==='fixed'&&!fields.flow?'fixed':'variable');

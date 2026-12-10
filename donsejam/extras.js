@@ -121,7 +121,7 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today=''}) {
+  function extras(page, {records,month,tripId,theme='',esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today=''}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => `<button type="button" class="tadd" data-ledger="new" data-value="${esc(kind)}" aria-label="${esc(label)}">＋</button>`;
     const autoTag = r => r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
@@ -175,42 +175,48 @@
       return itemsPanel+recurringPanel+templates+panel(`${Number(month.slice(5))}월 카테고리 예산 · ${money(total(monthBudgets))}`,list(monthBudgets,r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
     }
     if (page==='travel') {
-      // Layout: tab strip (전체 · trips by date desc · ＋; default = latest trip) → ONE header line per trip (✈︎ name · date · 👥 N명 + icon tools) → compact
-      // stats card (totals line · category chips · 사용자별 chips) → 비용 내역 with an inline add row. Members live in a popover behind 👥.
-      const trips=of('trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')) || Number(b.id)-Number(a.id));
-      const isAll=tripId==='all', current=isAll?null:(trips.find(r=>String(r.id)===tripId)||trips[0]);
-      const pe=t=>`<i class="tt-purpose" aria-label="${esc(purposeOf(t))}">${purposeEmoji(purposeOf(t))}</i>`;
-      const tab=t=>`<button type="button" class="ttab" role="tab" data-ledger="trip-tab" data-value="${esc(t.id)}" data-purpose="${esc(purposeOf(t))}" aria-pressed="${t===current}">${pe(t)}${sharedTrip(t,members)?'<i class="tt-shared" aria-label="공유">👥</i>':''}${esc(t.label)}</button>`;
-      const strip=`<div class="trip-strip"><div class="trip-tabs" role="tablist" aria-label="공동 선택">${trips.length?`<button type="button" class="ttab ttab-all" role="tab" data-ledger="trip-tab" data-value="all" aria-pressed="${isAll}">전체</button>`:''}${trips.map(tab).join('')}</div><button type="button" class="tadd${tripAddOpen?' on':''}" data-ledger="trip-add" data-value="" aria-label="공동 추가" aria-expanded="${tripAddOpen}">＋</button></div>`;
+      // Layout: theme index → tab strip (전체 · the theme's groups by date desc; default = latest) → two-line header (name + tools / period · 👥 N명) → compact
+      // stats card (totals line · category chips · 사용자별 chips) → 비용 내역 with an inline add row. Members live in a popover behind 👥. No page title.
+      const allTrips=of('trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')) || Number(b.id)-Number(a.id));
+      // 테마 예산 (v12): the page opens with a THEME INDEX (one tile per purpose present + ＋), then the group strip filtered to that theme
+      // (전체 first = analysis across the theme's groups), then the group content. A selected group wins over `theme` (its purpose becomes
+      // the theme); otherwise `theme` or the purpose of the most recently created group (highest id).
+      const newest=allTrips.slice().sort((a,b)=>Number(b.id)-Number(a.id))[0];
+      const picked0=tripId&&tripId!=='all'?allTrips.find(r=>String(r.id)===tripId):null;
+      const themesSeen=[...new Set(allTrips.map(purposeOf))].sort((a,b)=>{const ia=PURPOSE_NAMES.indexOf(a),ib=PURPOSE_NAMES.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'ko');});
+      const curTheme=picked0?purposeOf(picked0):(theme&&themesSeen.includes(theme)?theme:(newest?purposeOf(newest):PURPOSE_DEFAULT));
+      const trips=allTrips.filter(t=>purposeOf(t)===curTheme);
+      const isAll=tripId==='all', current=isAll?null:(picked0||trips[0]);
+      const tile=p=>`<button type="button" class="theme-tile" role="tab" data-ledger="theme-tab" data-value="${esc(p)}" aria-pressed="${p===curTheme}"><i class="tt-purpose" aria-hidden="true">${purposeEmoji(p)}</i><span>${esc(p)}</span></button>`;
+      const themeIndex=`<div class="theme-index" role="tablist" aria-label="테마 선택">${allTrips.length?themesSeen.map(tile).join(''):''}<button type="button" class="theme-tile theme-add tadd" data-ledger="trip-add" data-value="${esc(allTrips.length?curTheme:'')}" aria-label="테마 예산 추가">＋</button></div>`;
+      const tab=t=>`<button type="button" class="ttab" role="tab" data-ledger="trip-tab" data-value="${esc(t.id)}" aria-pressed="${t===current}">${sharedTrip(t,members)?'<i class="tt-shared" aria-label="공유">👥</i>':''}${esc(t.label)}</button>`;
+      const strip=themeIndex+(trips.length?`<div class="trip-strip"><div class="trip-tabs" role="tablist" aria-label="${esc(curTheme)} 선택"><button type="button" class="ttab ttab-all" role="tab" data-ledger="trip-tab" data-value="all" aria-pressed="${isAll}">전체</button>${trips.map(tab).join('')}</div></div>`:'');
       // Create flow (one screen): 목적 chips · 이름 · 기간(선택) · 예산 · 카테고리 템플릿 · 초대 toggle → 만들기. Inline on the welcome screen; the ＋ opens
       // the same form in a modal (app.js tripCreate → extras.tripAddForm).
-      const addForm=!trips.length?tripAddForm({esc,today,emoji}):'';
+      const addForm=!allTrips.length?tripAddForm({esc,today,emoji}):'';
       const costsByTrip=new Map(trips.map(t=>[String(t.id),[]]));
       for(const cost of of('tripCost')) costsByTrip.get(String(cost.tripId))?.push(cost);
       const all=[...costsByTrip.values()].flat();
       const line=(parts)=>`<div class="trip-line">${parts.filter(Boolean).join(' · ')}</div>`;
       const kv=(k,v,cls='')=>`<span>${k} <b class="${cls}">${v}</b></span>`;
       // Welcome (no groups yet): headline + the create flow inline.
-      if(!trips.length) return strip+`<section class="panel trip-empty trip-welcome"><h2 class="welcome-title">예산을 공동으로 관리해보세요</h2><p class="welcome-sub">여행·모임·데이트·기념일 예산을 함께 기록해요.</p>${addForm}</section>`;
+      if(!allTrips.length) return strip+`<section class="panel trip-empty trip-welcome"><h2 class="welcome-title">예산을 공동으로 관리해보세요</h2><p class="welcome-sub">여행·모임·데이트·기념일 예산을 함께 기록해요.</p>${addForm}</section>`;
       if(isAll){
-        // 전체 = analysis page over every trip (date desc): one-line summary → 여행별 총 지출 (SVG bars, my share = darker inner bar) →
-        // 여행별 카테고리 비교 (stacked SVG bars, top 6 categories + 기타, tap a legend chip to highlight) → 사전 vs 현장 / 현금 vs 카드
-        // (two-segment ratio bars: overall + per trip) → the compact per-trip list. No chips here; the category card covers it.
-        const statsAll=trips.map(t=>{const rows=costsByTrip.get(String(t.id))||[];const by=new Map();for(const r of rows){const c=r.category||'기타';by.set(c,(by.get(c)||0)+(Number(r.amount)||0));}
+        // 전체 = analysis page over the selected theme's groups (date desc): one-line summary → 테마별 총 지출 (SVG bars, my share = darker inner bar) →
+        // 카테고리 비교 (stacked SVG bars, top 6 categories + 기타, tap a legend chip to highlight) → 사전 vs 현장 / 현금 vs 카드
+        // (two-segment ratio bars: overall + per group) → the compact per-group list. The theme index above replaces the old purpose filter chips.
+        const stats=trips.map(t=>{const rows=costsByTrip.get(String(t.id))||[];const by=new Map();for(const r of rows){const c=r.category||'기타';by.set(c,(by.get(c)||0)+(Number(r.amount)||0));}
           return {t,rows,total:total(rows),my:total(mine(rows,me)),by,pre:total(rows.filter(r=>timingOf(r)===TIMING[0])),cash:total(rows.filter(r=>methodOf(r)===METHOD[0]))};});
-        // Purpose filter chips (전체 · one per purpose present, with that purpose's total) narrow every card below; shown only when purposes differ.
-        const purposesSeen=[...new Set(statsAll.map(s=>purposeOf(s.t)))];
-        const pfilter=pick('travel-purpose',statsAll.map(s=>({kind:'expense',category:purposeOf(s.t),amount:s.total})),{emojiOf:purposeEmoji});
-        const stats=pfilter.active.size?statsAll.filter(s=>pfilter.active.has(purposeOf(s.t))):statsAll, purposeBar=purposesSeen.length>1?pfilter.bar:'';
+        const T=esc(curTheme);
         const allRows=stats.flatMap(s=>s.rows), grand=total(allRows), myAll=total(mine(allRows,me));
-        const summary=line([`<span>공동 <b>${stats.length}개</b></span>`,kv('총 지출',money(grand)),kv('내 지출',money(myAll))]);
+        const summary=line([`<span>${T} <b>${stats.length}개</b></span>`,kv('총 지출',money(grand)),kv('내 지출',money(myAll))]);
         const trunc=(s,n=8)=>{const a=[...String(s)];return a.length>n?a.slice(0,n-1).join('')+'…':s;};
         const W=360,LW=108,AW=76,RH=34,BW=W-LW-AW,max=Math.max(1,...stats.map(s=>s.total));
-        const rowLabel=(s,mid)=>`<text class="tlabel" x="0" y="${mid-2}">${purposeEmoji(purposeOf(s.t))} ${esc(trunc(s.t.label,7))}</text><text class="tdate" x="0" y="${mid+10}">${esc(periodOf(s.t).nights==null?(s.t.date||''):periodOf(s.t).range)}</text>`;
+        const rowLabel=(s,mid)=>`<text class="tlabel" x="0" y="${mid-2}">${esc(trunc(s.t.label,8))}</text><text class="tdate" x="0" y="${mid+10}">${esc(periodOf(s.t).nights==null?(s.t.date||''):periodOf(s.t).range)}</text>`;
         const svgOf=(cls,label,inner)=>`<svg class="tall-svg ${cls}" viewBox="0 0 ${W} ${stats.length*RH+4}" role="img" aria-label="${label}">${inner}</svg>`;
-        const noCost=empty('비용을 기록하면 공동별 비교를 볼 수 있어요.');
-        // (b) 공동별 총 지출: total bar (light mint) with my share as a darker inner bar; amounts right-aligned.
-        const bars=grand?svgOf('tbar','공동별 총 지출과 내 지출',stats.map((s,i)=>{const mid=i*RH+2+RH/2,len=Math.round(BW*s.total/max),myLen=Math.round(BW*s.my/max);
+        const noCost=empty(`비용을 기록하면 ${T}별 비교를 볼 수 있어요.`);
+        // (b) 테마별 총 지출: total bar (light mint) with my share as a darker inner bar; amounts right-aligned.
+        const bars=grand?svgOf('tbar',`${T}별 총 지출과 내 지출`,stats.map((s,i)=>{const mid=i*RH+2+RH/2,len=Math.round(BW*s.total/max),myLen=Math.round(BW*s.my/max);
           return `<g class="tbar-row" data-trip="${esc(s.t.id)}" data-total="${s.total}" data-my="${s.my}">${rowLabel(s,mid)}<rect class="ttotal" x="${LW}" y="${mid-8}" width="${len}" height="16" rx="4"/><rect class="tmine" x="${LW}" y="${mid-5}" width="${myLen}" height="10" rx="3"/><text class="tamt" x="${W}" y="${mid+4}" text-anchor="end">${money(s.total)}</text></g>`;}).join(''))
           +`<div class="legend tall-legend"><span><i class="ttotal"></i>총 지출</span><span><i class="tmine"></i>내 지출</span></div>`:noCost;
         // (c) 여행별 카테고리 비교: stacked by category, shared palette; categories past the top 6 fold into 기타.
@@ -220,7 +226,7 @@
         const CAT_COLORS=['#17C97F','#3ac8f2','#f5b942','#d94f4f','#8b7bf2','#f08ab4','#9aa7b4'];
         const colorOf=k=>k===OTHER&&rest.length?CAT_COLORS[6]:CAT_COLORS[keys.indexOf(k)]||CAT_COLORS[6];
         const seriesOf=s=>{const m=new Map(keys.map(k=>[k,0]));for(const [c,v] of s.by){const k=top.includes(c)?c:OTHER;m.set(k,(m.get(k)||0)+v);}return m;};
-        const stacked=grand?svgOf('tcat','공동별 카테고리 비교',stats.map((s,i)=>{const mid=i*RH+2+RH/2;let x=LW;
+        const stacked=grand?svgOf('tcat',`${T}별 카테고리 비교`,stats.map((s,i)=>{const mid=i*RH+2+RH/2;let x=LW;
           const segs=[...seriesOf(s)].filter(([,v])=>v>0).map(([k,v])=>{const w=Math.max(1,Math.round(BW*v/max)),r=`<rect class="seg" data-cat="${esc(k)}" x="${x}" y="${mid-8}" width="${w}" height="16" fill="${colorOf(k)}"/>`;x+=w;return r;}).join('');
           return `<g class="tcat-row" data-trip="${esc(s.t.id)}">${rowLabel(s,mid)}${segs}<text class="tamt" x="${W}" y="${mid+4}" text-anchor="end">${money(s.total)}</text></g>`;}).join(''))
           +`<div class="legend tall-legend cat-legend">${keys.map(k=>`<button type="button" class="lg" data-ledger="cat-hl" data-value="${esc(k)}" aria-pressed="false"><i style="background:${colorOf(k)}"></i>${esc(emoji(k,'expense'))} ${esc(k)}</button>`).join('')}</div>`:noCost;
@@ -236,10 +242,10 @@
         const timingCard=ratio(`${TIMING[0]} vs ${onsite}`,TIMING[0],onsite,s=>s.pre,'r-timing'), methodCard=ratio('현금 vs 카드',METHOD[0],METHOD[1],s=>s.cash,'r-method');
         // Per-group list: emoji name · 시작 (–종료 · N박) · total · my. Legacy date-only groups show just the date; dateless ones none.
         const when=t=>{const p=periodOf(t);return p.nights==null?esc(t.date||''):`${esc(p.range)} · ${esc(p.nights===0?'당일':p.nights+'박')}`;};
-        const rowsHtml=stats.map(s=>`<div class="trow" data-trip="${esc(s.t.id)}" data-purpose="${esc(purposeOf(s.t))}"><b>${pe(s.t)} ${sharedTrip(s.t,members)?'👥 ':''}${esc(s.t.label)}</b><small class="trow-when">${when(s.t)}</small><strong>${money(s.total)}</strong><small class="trow-my">내 ${money(s.my)}</small></div>`).join('');
-        return strip+addForm+`<section class="panel trip-all"><div class="panel-head"><h2>전체 공동</h2></div>${summary}${purposeBar}</section>`
-          +panel('공동별 총 지출',bars)+panel('공동별 카테고리 비교',stacked)+timingCard+methodCard
-          +`<section class="panel trip-list"><div class="panel-head"><h2>공동 목록 · ${stats.length}개</h2></div><div class="trows">${rowsHtml}</div></section>`;
+        const rowsHtml=stats.map(s=>`<div class="trow" data-trip="${esc(s.t.id)}" data-purpose="${esc(purposeOf(s.t))}"><b>${sharedTrip(s.t,members)?'👥 ':''}${esc(s.t.label)}</b><small class="trow-when">${when(s.t)}</small><strong>${money(s.total)}</strong><small class="trow-my">내 ${money(s.my)}</small></div>`).join('');
+        return strip+addForm+`<section class="panel trip-all" data-theme="${T}"><div class="panel-head"><h2>${T} 전체</h2></div>${summary}</section>`
+          +panel(`${T}별 총 지출`,bars)+panel(`${T}별 카테고리 비교`,stacked)+timingCard+methodCard
+          +`<section class="panel trip-list"><div class="panel-head"><h2>${T} 목록 · ${stats.length}개</h2></div><div class="trows">${rowsHtml}</div></section>`;
       }
       const costs=costsByTrip.get(String(current.id));
       const shared=sharedTrip(current,members), owner=!current.shared, memb=members?.get(String(current.id))||[];
@@ -248,9 +254,12 @@
       const ibtn=(action,label,icon,value)=>`<button type="button" class="ibtn" data-ledger="${action}" data-value="${esc(value)}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
       const tools=owner?ibtn('edit','공동 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','공동 삭제','del',current.id):ibtn('leave','나가기','leave',current.id);
       const memBtn=shared?`<button type="button" class="mem-toggle" data-ledger="members-toggle" data-value="${esc(current.id)}" aria-expanded="${!!membersOpen}">👥 ${memb.length||'…'}명</button>`:'';
-      // Header: purpose emoji · name · period ('3.2–3.8 · 6박 7일', same day '3.2 · 당일', legacy plain date, omitted when no date) · 👥 N명.
+      // Header (v12, two lines): line 1 = name (wraps, never truncated) + right-aligned tools; line 2 (`.tt-sub`, small muted) = period
+      // ('3.2–3.8 · 6박 7일', same day '3.2 · 당일', legacy plain date) · 👥 N명 — rendered only when there is a date or the group is shared.
+      // The purpose emoji lives in the theme index now, not here.
       const period=periodOf(current), purpose=purposeOf(current);
-      const head=`<div class="panel-head trip-head"><h2 class="trip-title" data-purpose="${esc(purpose)}"><i class="tt-plane tt-purpose" aria-label="${esc(purpose)}">${purposeEmoji(purpose)}</i><b>${esc(current.label)}</b>${period.label?`<span class="tt-date" data-nights="${period.nights??''}">· ${esc(period.label)}</span>`:''}${memBtn?' · '+memBtn:''}</h2><div class="actions">${tools}</div></div>`;
+      const sub=[period.label?`<span class="tt-date" data-nights="${period.nights??''}">${esc(period.label)}</span>`:'',memBtn].filter(Boolean);
+      const head=`<div class="panel-head trip-head"><div class="trip-name"><h2 class="trip-title" data-purpose="${esc(purpose)}"><b>${esc(current.label)}</b></h2>${sub.length?`<div class="tt-sub">${sub.join('<span class="dot-sep"> · </span>')}</div>`:''}</div><div class="actions">${tools}</div></div>`;
       // Member popover (chips with nicknames; owner ✕ per member, member 나가기) — never emails.
       const chip=m=>`<span class="mchip${m.member===me?' me':''}"><span>${esc(m.displayName||'멤버')}</span>${m.isOwner?'<i class="owner-badge">소유자</i>':''}${owner&&!m.isOwner?btn('member-remove','✕','icon',m.member):''}</span>`;
       const popover=shared&&membersOpen?`<div class="members" aria-label="멤버">${memb.length?memb.map(chip).join(''):'<small class="muted">불러오는 중…</small>'}${!owner?btn('leave','나가기','text',current.id):''}</div>`:'';
@@ -487,6 +496,6 @@
   extras.attrs = {timingOf, methodOf, TIMING, METHOD, TIMING_DEFAULT, METHOD_DEFAULT};
   extras.travel = {TRAVEL_CATS, CUSTOM, periodOf, shortDate, CAT_EMOJI, catsFor};
   // 공동 purposes: emoji + category template per purpose; `tripFormSync(form)` is called by app.js on purpose changes in the create/edit form.
-  extras.purposes = {PURPOSES, PURPOSE_NAMES, PURPOSE_DEFAULT, PURPOSE_MAX, CUSTOM_PURPOSE, purposeOf, purposeEmoji, purposeInfo, catsFor, tripFormSync, tripAddForm};
+  extras.purposes = {PURPOSES, PURPOSE_NAMES, PURPOSE_DEFAULT, PURPOSE_MAX, CUSTOM_PURPOSE, CUSTOM_PURPOSE_VALUE:CUSTOM, purposeOf, purposeEmoji, purposeInfo, catsFor, tripFormSync, tripAddForm};
   window.extras=extras;
 })();
