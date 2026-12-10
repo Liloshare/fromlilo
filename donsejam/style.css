@@ -261,11 +261,13 @@ dialog.tall>form{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}#
 dialog.tall #ledger-entry{overflow:hidden}dialog.tall #ledger-entry>*{flex:0 0 auto}dialog.tall #ledger-entry .cat-chips{flex:0 1 auto;min-height:40px;overflow-y:auto;max-height:none}
 /* 공동 (shared budgets): welcome screen, one-screen create/edit form, purpose chips, checkbox template chips */
 .trip-welcome{text-align:left}.welcome-title{margin:0;font-size:20px;font-weight:800;letter-spacing:-.4px;color:var(--ink)}.welcome-sub{margin:4px 0 0;font-size:13px;color:var(--quiet)}
-.trip-form{margin-top:12px}.trip-form>label{display:grid;gap:4px;font-weight:600;font-size:14px;min-width:0}.trip-form .field-label{margin-bottom:-4px}.trip-form .field-label .muted{font-weight:500;color:var(--quiet);margin-left:4px}
+.trip-form{margin-top:12px}.trip-fields{display:grid;gap:10px;min-width:0}.trip-fields>*{min-width:0}.trip-fields>label{display:grid;gap:4px;font-weight:600;font-size:14px}.trip-form .field-label{margin-bottom:-4px}.trip-form .field-label .muted{font-weight:500;color:var(--quiet);margin-left:4px}
 .cat-chips input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;min-width:0;margin:0;padding:0;opacity:0;cursor:pointer;border:0}
 .cat-chips input[type=checkbox]:checked+span{background:var(--neon-grad);border-color:transparent;color:#fff;box-shadow:0 3px 8px rgba(34,211,160,.35)}
 .cat-chips input[type=checkbox]:focus-visible+span{outline:3px solid #31a788;outline-offset:1px}
 .cat-chips .cat-more{flex:1 1 100%;height:30px;padding:0 8px;font-size:12px;border-radius:9px}.trip-form .cat-chips{max-height:none;overflow:visible}
 .trip-form .invite-check{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px dashed #cfe8dc;border-radius:12px;background:#f8fcfa;font-size:14px;font-weight:600}.trip-form .invite-check input{width:auto;accent-color:var(--brand)}.trip-form .invite-check .muted{font-weight:500;color:var(--quiet)}
 .tt-purpose{font-style:normal;font-size:14px;line-height:1}.ttab .tt-purpose{font-size:12px}.trow b .tt-purpose{font-size:13px}
-dialog.tall .trip-form{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}dialog.tall .trip-form>*{flex:0 0 auto}dialog.tall .trip-form .cat-chips{overflow:visible;max-height:none}
+/* Tall create/edit modal: only the fields scroll; title + 만들기/저장 footer stay fixed (same pattern as the budget sheet). */
+dialog.tall .trip-form{overflow:hidden}dialog.tall .trip-form>*{flex:0 0 auto}dialog.tall #ledger-entry .trip-fields,dialog.tall .trip-form .trip-fields{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 4px 0}
+dialog.tall .trip-form .cat-chips,dialog.tall #ledger-entry.trip-form .cat-chips{flex:0 0 auto;overflow:visible;max-height:none;min-height:0}dialog.tall .trip-form .entry-actions{padding-top:8px;border-top:1px solid var(--line)}

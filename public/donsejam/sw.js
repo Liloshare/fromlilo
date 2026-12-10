@@ -5,7 +5,7 @@
 //  - anything cross-origin (Supabase, Google), /api/*, or carrying Authorization: untouched, never cached.
 //  - a new build = new BUILD stamp (tools/sync_to_fromlilo.sh) → new cache name; activate drops old caches,
 //    app.js shows the '새 버전이 있어요' toast while this worker waits and posts SKIP_WAITING on click.
-const BUILD = '20261210043037';
+const BUILD = '20261210043540';
 const CACHE = 'donsejam-' + BUILD;
 const SHELL = ['./', './index.html', './manifest.webmanifest?v=3', './icon.svg?v=3', './favicon.png?v=3', './apple-touch-icon.png?v=3', './icon-192.png?v=3', './icon-512.png?v=3'];
 const NAV_TIMEOUT = 4000, MAX_RUNTIME = 60;

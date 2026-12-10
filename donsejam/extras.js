@@ -75,12 +75,12 @@
     const [d0, d1] = dateLabels(p), hint = purposeInfo(p).hint, names = catsFor(r), own = Array.isArray(r.categories) && r.categories.length;
     // Template chips: stored categories first (all checked), then the purpose presets not yet listed (unchecked) so one tap re-adds them.
     const all = own ? [...names, ...purposeInfo(p).cats.map(c=>c[0]).filter(c=>!names.includes(c))] : names;
-    return `<div class="field-label">목적</div>${purposeChips(value, custom, esc)}`
+    return `<div class="trip-fields"><div class="field-label">목적</div>${purposeChips(value, custom, esc)}`
       +`<label>이름<input name="label" type="text" required maxlength="100" value="${esc(r.label??'')}" placeholder="${esc(hint)}" autocomplete="off" enterkeyhint="next"></label>`
       +`<div class="period-row"><label><span class="d-start">${d0} <small class="muted">(선택)</small></span><input name="date" type="date" value="${esc(r.date??(r.id==null?today:''))}"></label><label><span class="d-end">${d1} <small class="muted">(선택)</small></span><input name="endDate" type="date" value="${esc(r.endDate??'')}"></label></div>`
-      +`<label>예산 <small class="muted">(선택)</small><input name="budget" type="number" min="0" step="any" max="9007199254740991" inputmode="numeric" value="${esc(r.budget??0)}" placeholder="0"></label>`
+      +`<label><span>예산 <small class="muted">(선택)</small></span><input name="budget" type="number" min="0" step="any" max="9007199254740991" inputmode="numeric" value="${esc(r.budget??0)}" placeholder="0"></label>`
       +`<div class="field-label">카테고리 <small class="muted">쓸 것만 남겨요</small></div>${catTemplate(all, names, emoji, esc, preset ? p : CUSTOM)}`
-      +(invite?`<label class="check invite-check"><input type="checkbox" name="invite" value="1"><span>함께 쓸 사람 초대 <small class="muted">— 만든 뒤 바로 초대 링크를 보여줘요</small></span></label>`:'');
+      +(invite?`<label class="check invite-check"><input type="checkbox" name="invite" value="1"><span>함께 쓸 사람 초대 <small class="muted">— 만든 뒤 바로 초대 링크를 보여줘요</small></span></label>`:'')+'</div>';
   };
   // Live sync after a purpose change: placeholder, date wording, and the template chips (reset to the new purpose's presets, all checked).
   const tripFormSync = (form, emoji=()=>'🧾', esc=esc0) => {

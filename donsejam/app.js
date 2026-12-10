@@ -423,7 +423,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       const original=kind==='tripCost' && r.id==null ? {tripId:currentTrip()?.id} : r;
       edit={kind,id:r.id,original,extra:true};
       // A shared trip's row itself is read-only for members (RLS); only its owner gets 삭제 here. Shared costs stay deletable by every member.
-      dialog(extra.title+(r.id==null?' 추가':' 수정'),`<form id="ledger-entry" class="entry">${extra.fields}<p class="error" role="alert"></p><div class="entry-actions">${r.id==null?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':(kind==='trip'&&r.shared)?'':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
+      dialog(extra.title+(r.id==null?' 추가':' 수정'),`<form id="ledger-entry" class="entry${kind==='trip'?' trip-form':''}">${extra.fields}<p class="error" role="alert"></p><div class="entry-actions">${r.id==null?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':(kind==='trip'&&r.shared)?'':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
       if(kind==='trip')sheet.classList.add('tall');
       $('#ledger-entry [name=label]')?.focus();
       return;
