@@ -12,7 +12,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const money = n => new Intl.NumberFormat('ko-KR').format(Number(n)||0)+'원';
   // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
-  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'여행',stats:'통계'};
+  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'공동',stats:'통계'};
   let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', authNote='', recovery=db.isRecoveryUrl(), booting=false;
   // Nickname (auth user_metadata.nickname): required at signup; accounts without one (Google sign-in, older accounts) get a blocking
   // prompt once per session (`nickAsked`). It is the only name other trip members ever see — emails stay in 설정 → 계정.
@@ -21,7 +21,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   let tripAddOpen=false, membersOpen=false;
   // Shared trips (supabase/sharing.sql): `uid` = my auth user id (payer key on shared trips); `members` caches tripMembers() per trip id
   // ([] = loading/unknown, owner first once loaded); a pending ?join= token waits in sessionStorage until the user is signed in.
-  let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='여행 초대를 수락하려면 로그인하세요';
+  let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='공동 초대를 수락하려면 로그인하세요';
   const pendingJoin=()=>{try{return sessionStorage.getItem(JOIN_KEY)||'';}catch{return '';}};
   function captureJoin(){try{const u=new URL(location.href),t=u.searchParams.get('join');if(!t)return;sessionStorage.setItem(JOIN_KEY,t);u.searchParams.delete('join');history.replaceState(null,'',u.pathname+u.search+u.hash);}catch{}}
   // Payer key → label: '나' for a blank/'나' payer (private trips), my nickname for my uid (shared trips), a member's nickname from the
@@ -30,7 +30,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const tripById=id=>records.find(r=>r.kind==='trip'&&String(r.id)===String(id));
   const isSharedTrip=t=>!!(t&&(t.shared||(members.get(String(t.id))||[]).length>1));
   // Newest trip first, like the travel tab strip; tripId '' means "the latest one", 'all' = the 전체 tab (no single trip).
-  const currentTrip=()=>tripId==='all'?undefined:(tripId&&tripById(tripId)||records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id))[0]);
+  const currentTrip=()=>tripId==='all'?undefined:(tripId&&tripById(tripId)||records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||Number(b.id)-Number(a.id))[0]);
   // Member list for a trip, fetched once per session (and again after invite/remove/leave); re-renders when it lands.
   async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel')render();}catch{}}
   // Records as the Google Sheets export sees them: payer uids resolved to names (never export a uid; '나' stays '나').
@@ -51,8 +51,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const lastDay = mo => { const [y,m]=mo.split('-').map(Number); return new Date(y,m,0).getDate(); };
   // --- Category emoji: keyword table (first match wins, '기타' last) with a per-user override record kind='categoryIcon' {category, emoji}.
   const EMOJI=[['마트','🛒'],['생필품','🧴'],['카페','☕'],['커피','☕'],['외식','🍽️'],['식비','🍽️'],['식사','🍽️'],['쇼핑','🛍️'],['문화','🎬'],['여가','🎬'],['경조사','🎁'],['교통','🚌'],['의료','💊'],['미용','💊'],['병원','💊'],['약국','💊'],['자기계발','📚'],['교육','📚'],['데이트','💑'],['간식','🍪'],['숙소','🏨'],['항공','✈️'],['입장권','🎟️'],['투어','🎟️'],['주유','⛽'],['통신','📱'],['보험','🛡️'],['구독','📺'],['관리비','🏠'],['주거','🏠'],['월세','🏠'],['대출','🏦'],['급여','💰'],['근로소득','💰'],['월급','💰'],['이자','📈'],['배당','📈'],['환급','💸'],['캐시백','💸'],['상여','🎉'],['블로그','✍️'],['영상','🎥'],['저축','🐷'],['적금','🐷'],['투자','📊'],['연금','🏛️'],['현금','💵'],['여행','🧳'],['기타','🧾']];
-  // Exact travel presets first (extras.travel.TRAVEL_CATS: 항공 ✈️ … 기타비용 📦), then the keyword table.
-  const builtinEmoji=(category,kind='expense')=>{const c=String(category||'').trim();const t=window.extras?.travel?.TRAVEL_CATS?.find(x=>x[0]===c);if(t)return t[1];for(const [k,e] of EMOJI)if(c.includes(k))return e;return kind==='income'?'💰':'🧾';};
+  // Exact 공동 presets first (extras.travel.CAT_EMOJI: every purpose template, 항공 ✈️ … 케이크·디저트 🍰), then the keyword table.
+  const builtinEmoji=(category,kind='expense')=>{const c=String(category||'').trim();const t=window.extras?.travel?.CAT_EMOJI?.get(c);if(t)return t;for(const [k,e] of EMOJI)if(c.includes(k))return e;return kind==='income'?'💰':'🧾';};
   function categoryEmoji(category,kind='expense'){const c=String(category||'').trim();const o=records.find(r=>r.kind==='categoryIcon'&&r.category===c&&String(r.emoji||'').trim());return o?String(o.emoji).trim():builtinEmoji(c,kind);}
   categoryEmoji.builtin=builtinEmoji;
   window.categoryEmoji=categoryEmoji;
@@ -86,7 +86,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     } else {
       const budgets=opts.budgets instanceof Map?opts.budgets:null;
       const over=(c,g)=>!!c&&!!budgets&&budgets.has(c)&&g.sum>budgets.get(c);
-      const card=(c,label,g,on)=>`<button type="button" class="fcard${over(c,g)?' over':''}" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"${over(c,g)?' title="예산 초과"':''}><i class="cemoji" aria-hidden="true">${esc(c?categoryEmoji(c,kind):'∑')}</i><span class="fc-name">${label}</span><strong class="fc-sum">${money(g.sum)}</strong></button>`;
+      // opts.emojiOf overrides the category emoji (전체 purpose chips use the purpose emoji instead of the keyword table).
+      const emojiOf=typeof opts.emojiOf==='function'?opts.emojiOf:(c=>categoryEmoji(c,kind));
+      const card=(c,label,g,on)=>`<button type="button" class="fcard${over(c,g)?' over':''}" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"${over(c,g)?' title="예산 초과"':''}><i class="cemoji" aria-hidden="true">${esc(c?emojiOf(c):'∑')}</i><span class="fc-name">${label}</span><strong class="fc-sum">${money(g.sum)}</strong></button>`;
       bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}</div>`;
     }
     return {html:summary+bar,summary,bar,rows:out,active};
@@ -195,12 +197,12 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     try{
       const {tripId:id}=await db.acceptInvite(token);
       members.delete(String(id)); await refresh();
-      page='travel'; tripId=String(id); render(); window.scrollTo(0,0); notify('여행에 참여했어요');
+      page='travel'; tripId=String(id); render(); window.scrollTo(0,0); notify('공동에 참여했어요');
     }catch(e){notify(e.message);}
   }
   // First-run nickname prompt (no user_metadata.nickname yet): a blocking sheet shown once per session; saving → updateUser({data:{nickname}}).
   const NICK_FORM=(id,value='')=>`<form id="${id}" class="nick-form"><label>닉네임<input name="nickname" type="text" required minlength="2" maxlength="12" pattern=".{2,12}" autocomplete="nickname" value="${esc(value)}" placeholder="2~12자"></label><p class="error" role="alert"></p><button class="primary">저장</button></form>`;
-  function askNickname(){if(!email||nickname||nickAsked||recovery)return;nickAsked=true;sheet.dataset.block='1';dialog('닉네임을 정해주세요',`<p class="hint">함께 여행하는 멤버에게 이메일 대신 보여줄 이름이에요.</p>${NICK_FORM('ledger-nick')}`,false);$('#ledger-nick [name=nickname]')?.focus();}
+  function askNickname(){if(!email||nickname||nickAsked||recovery)return;nickAsked=true;sheet.dataset.block='1';dialog('닉네임을 정해주세요',`<p class="hint">공동 예산을 함께 쓰는 멤버에게 이메일 대신 보여줄 이름이에요.</p>${NICK_FORM('ledger-nick')}`,false);$('#ledger-nick [name=nickname]')?.focus();}
   sheet.addEventListener('cancel',e=>{if(sheet.dataset.block)e.preventDefault();});
   const SPACE='<div class="rings" aria-hidden="true"><svg viewBox="0 0 400 400" width="400" height="400"><g class="orb"><circle cx="200" cy="200" r="72"/><circle cx="200" cy="200" r="114"/><circle cx="200" cy="200" r="158"/></g><path class="moon" d="M236 330a32 32 0 1 1-28-49 26 26 0 0 0 28 49z"/><g class="orbit o1"><circle cx="272" cy="200" r="5" fill-opacity=".7"/></g><g class="orbit o2"><g transform="translate(200,86)"><circle r="7" fill-opacity=".45"/><ellipse rx="14" ry="4" transform="rotate(-24)" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/></g></g><g class="orbit o3"><circle cx="42" cy="200" r="3.5" fill-opacity=".3"/><g transform="translate(300,315)" fill-opacity=".45"><circle r="1.6"/><circle cx="7" cy="-4" r="1.2"/><circle cx="3" cy="7" r="1"/></g></g><g class="orbit o4"><circle cx="200" cy="314" r="9" fill-opacity=".35"/></g><g class="orbit o5"><circle cx="128" cy="200" r="3" fill-opacity=".6"/></g></svg></div>';
   // Legal pages (static/privacy.html, static/terms.html) — linked from the login footer, the signup consent line and the bottom of 설정.
@@ -318,7 +320,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function analysis(){
     const M=window.extras?.metrics; if(typeof M!=='function')return panel('분석',empty('분석 모듈을 불러올 수 없어요.'));
     const m=M(records,month,uid);
-    const parts=[['변동지출',m.variable,'s0'],['고정지출',m.fixed,'s1'],['여행지출',m.travel,'s2'],['저축',m.saving,'s3'],['투자',m.investment,'s4']].filter(p=>p[2]!=='s2'||p[1]>0);
+    const parts=[['변동지출',m.variable,'s0'],['고정지출',m.fixed,'s1'],['공동지출',m.travel,'s2'],['저축',m.saving,'s3'],['투자',m.investment,'s4']].filter(p=>p[2]!=='s2'||p[1]>0);
     const spent=parts.reduce((n,p)=>n+p[1],0), rest=m.income-spent, base=m.income||spent;
     const pct=v=>base?Math.round(1000*v/base)/10+'%':'—';
     const segs=[...parts,...(rest>0?[['잔여',rest,'s5']]:[])];
@@ -422,6 +424,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       edit={kind,id:r.id,original,extra:true};
       // A shared trip's row itself is read-only for members (RLS); only its owner gets 삭제 here. Shared costs stay deletable by every member.
       dialog(extra.title+(r.id==null?' 추가':' 수정'),`<form id="ledger-entry" class="entry">${extra.fields}<p class="error" role="alert"></p><div class="entry-actions">${r.id==null?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':(kind==='trip'&&r.shared)?'':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
+      if(kind==='trip')sheet.classList.add('tall');
       $('#ledger-entry [name=label]')?.focus();
       return;
     }
@@ -441,14 +444,15 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'trip-tab':tripId=v;tripAddOpen=false;membersOpen=false;render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
     // 전체 tab category legend: highlight one category across every trip's stacked bar (no re-render; state lives on the card).
     case 'cat-hl':{const card=el.closest('.panel');if(!card)return;const on=card.dataset.hl===v?'':v;if(on)card.dataset.hl=on;else delete card.dataset.hl;card.querySelectorAll('rect.seg').forEach(n=>n.classList.toggle('hl',!!on&&n.dataset.cat===on));card.querySelectorAll('.lg').forEach(x=>x.setAttribute('aria-pressed',String(!!on&&x.dataset.value===on)));return;}
-    case 'trip-add':tripAddOpen=!tripAddOpen;render();if(tripAddOpen)$('#ledger-trip-add [name=label]')?.focus();return;
+    // ＋ opens the one-screen create flow as a tall modal (same form as the welcome screen).
+    case 'trip-add':return tripCreate();
     case 'members-toggle':membersOpen=!membersOpen;render();return;
     // Shared trips (owner): invite link dialog (token reused while active), copy, 링크 리셋 = revoke + new token; member chips ✕. Member: 나가기.
     case 'invite':{const t=tripById(v);if(!t||t.shared)return;const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);return;}
     case 'invite-copy':{const i=$('#invite-link');const url=i?.value||'';try{await navigator.clipboard.writeText(url);notify('초대 링크를 복사했어요');}catch{i?.select();notify('링크를 길게 눌러 복사해 주세요');}return;}
     case 'invite-reset':{if(!confirm('기존 초대 링크를 무효화하고 새 링크를 만들까요? 이미 참여한 멤버는 그대로 남아요.'))return;await call(()=>db.revokeInvite(v));const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);notify('새 초대 링크를 만들었어요');return;}
-    case 'member-remove':{const t=currentTrip();if(!t||t.shared)return;if(!confirm('이 멤버를 여행에서 내보낼까요? 그 사람이 기록한 비용은 여행에 남아요.'))return;await call(()=>db.removeMember(t.id,v));await loadMembers(t.id,true);if((members.get(String(t.id))||[]).length<2)membersOpen=false;render();notify('멤버를 내보냈어요');return;}
-    case 'leave':{if(!confirm('이 여행에서 나갈까요? 내가 기록한 비용은 여행에 남아요.'))return;await call(()=>db.leaveTrip(v));members.delete(String(v));tripId='';membersOpen=false;await refresh();render();notify('여행에서 나왔어요');return;}
+    case 'member-remove':{const t=currentTrip();if(!t||t.shared)return;if(!confirm('이 멤버를 내보낼까요? 그 사람이 기록한 비용은 그대로 남아요.'))return;await call(()=>db.removeMember(t.id,v));await loadMembers(t.id,true);if((members.get(String(t.id))||[]).length<2)membersOpen=false;render();notify('멤버를 내보냈어요');return;}
+    case 'leave':{if(!confirm('이 공동에서 나갈까요? 내가 기록한 비용은 그대로 남아요.'))return;await call(()=>db.leaveTrip(v));members.delete(String(v));tripId='';membersOpen=false;await refresh();render();notify('공동에서 나왔어요');return;}
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
 
     case 'goal-edit':return goalEdit();
@@ -471,13 +475,17 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     // 고정지출/저축·투자 항목 (설정): 중지/재개 toggles generation for future months; 삭제 removes the item (existing month rows stay).
     case 'item-toggle':{if(!r)return;const p={...r,active:r.active===false};delete p.id;await save(p,r.id);notify(p.active?'항목을 다시 켰어요.':'항목을 중지했어요. 다음 달부터 추가되지 않아요.');return;}
     case 'item-delete':if(!r)return;if(!confirm('이 항목을 지울까요? 이미 기록된 달의 내역은 그대로 남아요.'))return;await remove(r.id);notify('항목을 지웠어요.');return;
-    case 'delete':if(r?.kind==='trip'&&r.shared){notify('여행 소유자만 삭제할 수 있어요.');return;}if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;if(r?.kind==='trip'){tripId='';members.delete(String(v));}await remove(v);sheet.close();notify('삭제했어요.');return;
+    case 'delete':if(r?.kind==='trip'&&r.shared){notify('공동 소유자만 삭제할 수 있어요.');return;}if(r?.kind==='trip' && records.some(c=>c.kind==='tripCost'&&String(c.tripId)===v)){notify('비용 내역을 먼저 삭제해 주세요.');return;}if(!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.'))return;if(r?.kind==='trip'){tripId='';members.delete(String(v));}await remove(v);sheet.close();notify('삭제했어요.');return;
     case 'logout':await db.logout();reset();return;
     case 'sw-update':if(swWaiting)swWaiting.postMessage({type:'SKIP_WAITING'});else location.reload();return;
     case 'sw-toast-close':document.getElementById('sw-toast')?.remove();return;
   }}
   // Invite dialog: the link is <this page>?join=<token> (https://fromlilo.com/donsejam/?join=… in production).
-  function inviteDialog(id,token){const url=inviteUrl(token,location.origin+location.pathname);dialog('여행 초대하기',`<p class="hint">링크를 연 사람이 멤버가 되어 비용을 함께 기록해요.</p><div class="invite-row"><input id="invite-link" type="text" readonly value="${esc(url)}" aria-label="초대 링크">${btn('invite-copy','복사','primary')}</div><p class="muted">${btn('invite-reset','링크 리셋','text',id)} · 이전 링크는 더 쓸 수 없어요.</p>`);}
+  function inviteDialog(id,token){const url=inviteUrl(token,location.origin+location.pathname);dialog('함께 쓸 사람 초대하기',`<p class="hint">링크를 연 사람이 멤버가 되어 비용을 함께 기록해요.</p><div class="invite-row"><input id="invite-link" type="text" readonly value="${esc(url)}" aria-label="초대 링크">${btn('invite-copy','복사','primary')}</div><p class="muted">${btn('invite-reset','링크 리셋','text',id)} · 이전 링크는 더 쓸 수 없어요.</p>`);}
+  // 공동 만들기 modal: extras.tripAddForm (목적 · 이름 · 기간 · 예산 · 카테고리 템플릿 · 초대 toggle) in a tall dialog; submit = the ledger-trip-add handler.
+  function tripCreate(){const ex=window.extras?.purposes;if(!ex)return;dialog('공동 만들기',ex.tripAddForm({esc,today:todayISO(),emoji:categoryEmoji}));sheet.classList.add('tall');$('#ledger-trip-add [name=label]')?.focus();}
+  // Purpose chips in the create/edit form: re-sync hints, date wording and the category template when the purpose changes.
+  document.addEventListener('change',e=>{const t=e.target;if((t.name==='purpose'||t.name==='purposeCustom')&&t.closest('form'))window.extras?.purposes?.tripFormSync(t.closest('form'),categoryEmoji,esc);});
   // Budget sheet save: upsert per category for the viewed month (and the rest of the year if asked); blank/0 or ✕ deletes.
   function budgetOps(f,fields){
     const list=[...f.querySelectorAll('.brow[data-cat]')].map(d=>({category:d.dataset.cat,amount:Number(d.querySelector('input').value)||0}));
@@ -539,8 +547,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password,fields.nickname);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
     // Nickname: first-run blocking sheet (ledger-nick) or the inline editor in 설정 → 계정 (ledger-nick-inline). Member caches reload so chips pick the new name up.
     else if(f.id==='ledger-nick'||f.id==='ledger-nick-inline'){const r=await db.updateNickname(fields.nickname);nickname=String(r?.nickname||fields.nickname).trim();members.clear();delete sheet.dataset.block;sheet.close();render();notify('닉네임을 저장했어요.');}
-    // Travel: inline 여행 추가 (below the tab strip) selects the new trip; inline 비용 추가 keeps the category and refocuses 금액.
-    else if(f.id==='ledger-trip-add'){const [t]=await save(window.extras.payload('trip',fields,{}));tripAddOpen=false;if(t?.id!=null)tripId=String(t.id);render();notify('여행을 추가했어요.');}
+    // 공동 만들기 (welcome screen or ＋ modal): selects the new group; with 함께 쓸 사람 초대 on, the invite link dialog opens right away.
+    else if(f.id==='ledger-trip-add'){const invite=!!fields.invite;const [t]=await save(window.extras.payload('trip',fields,{}));tripAddOpen=false;if(t?.id!=null)tripId=String(t.id);sheet.close();render();notify('공동을 만들었어요.');
+      if(invite&&t?.id!=null){try{const {token}=await db.createInvite(t.id);inviteDialog(t.id,token);}catch(ex){notify('초대 링크를 만들지 못했어요: '+ex.message);}}}
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
     else if(f.id==='ledger-recover'){if(fields.password.length<8)throw Error('비밀번호는 8자 이상이어야 해요.');if(fields.password!==fields.password2)throw Error('두 비밀번호가 서로 달라요.');await db.updatePassword(fields.password);recovery=false;clearHash();notify('비밀번호를 바꿨어요.');await boot();}

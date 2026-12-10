@@ -3,7 +3,7 @@
 // The OAuth access token only ever lives in memory + localStorage (≤1 h, this browser only); Supabase stores one
 // record kind='sheetLink' {spreadsheetId, title, lastSyncAt, autoSync, loginHint}. Tokens are never logged.
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { layoutRequests, COMPUTED_TITLES } from './sheets-layout.js';
+import { layoutRequests, COMPUTED_TITLES, BUDGET_ITEM, LEGACY_TITLES } from './sheets-layout.js';
 export { COMPUTED_TITLES };
 
 // userinfo.email (non-sensitive) lets us remember which Google account consented → login_hint for silent re-auth.
@@ -30,17 +30,17 @@ export const TABS = [
     rows: R => of(R, 'asset').sort(cmp('month', 'category', 'label')).map(r => [str(r.month), str(r.label), str(r.category), num(r.amount), str(r.id)]) },
   { title: '저축·투자', kinds: ['saving', 'investment'], header: ['월', '종류', '항목', '납입액', '이자·손익', 'ID'],
     rows: R => [...of(R, 'saving'), ...of(R, 'investment')].sort(cmp('month', 'kind', 'label')).map(r => [str(r.month), r.kind === 'saving' ? '저축' : '투자', str(r.label), num(r.contribution), num(r.gain), str(r.id)]) },
-  { title: '여행', kinds: ['trip', 'tripCost'], header: ['여행', '출발일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유'],
+  { title: '공동', kinds: ['trip', 'tripCost'], header: ['공동', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유'],
     rows: R => {
-      // Shared trips (여행 초대하기) export too; the 공유 column marks rows of a trip someone else owns (Y) vs my own (N).
+      // Shared groups (초대하기) export too; the 공유 column marks rows of a group someone else owns (Y) vs my own (N). 목적 = trip.purpose (legacy → 여행).
       // app.js hands records with payer already resolved to a display name ('나' for me), so uids never reach the sheet.
-      // 시점 (사전/현장) and 수단 (현금/카드) are written resolved — a missing attribute is the default (현장 · 카드) — so 여행요약 can SUMIFS on them.
-      const trips = of(R, 'trip').sort(cmp('date', 'label')), out = [];
+      // 시점 (사전/현장) and 수단 (현금/카드) are written resolved — a missing attribute is the default (현장 · 카드) — so 공동요약 can SUMIFS on them.
+      const trips = of(R, 'trip').sort(cmp('date', 'label')), out = [], purpose = t => str(t.purpose).trim() || '여행';
       for (const t of trips) {
         const shared = t.shared ? 'Y' : 'N';
-        out.push([str(t.label), str(t.date), '여행 예산', '', '', num(t.budget), '', '', str(t.id), shared]);
+        out.push([str(t.label), purpose(t), str(t.date), BUDGET_ITEM, '', '', num(t.budget), '', '', str(t.id), shared]);
         for (const c of of(R, 'tripCost').filter(c => str(c.tripId) === str(t.id)).sort(cmp('category', 'label')))
-          out.push([str(t.label), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared]);
+          out.push([str(t.label), purpose(t), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared]);
       }
       return out;
     } },
@@ -94,13 +94,22 @@ export async function createSpreadsheet(opts, title = SHEET_TITLE) {
   const data = await sheetsRequest('?fields=spreadsheetId,properties.title', { ...opts, method: 'POST', body });
   return { spreadsheetId: data.spreadsheetId, title: data.properties?.title || title };
 }
-// Read title + existing tabs (validates access); adds any missing tab with a frozen header row.
+// Read title + existing tabs (validates access); renames a legacy raw tab (여행 → 공동, LEGACY_TITLES) instead of adding a duplicate, then
+// adds any missing tab with a frozen header row. Legacy computed tabs (여행요약) are deleted and rebuilt by applyLayout.
 export async function ensureTabs(spreadsheetId, opts) {
-  const meta = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}?fields=properties.title,sheets.properties.title`, opts);
+  const meta = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}?fields=properties.title,sheets.properties(sheetId,title)`, opts);
   const have = new Set((meta.sheets || []).map(s => s.properties?.title));
+  const renames = [];
+  for (const [oldTitle, newTitle] of Object.entries(LEGACY_TITLES)) {
+    if (!have.has(oldTitle) || have.has(newTitle) || !TAB_TITLES.includes(newTitle)) continue;
+    const sheetId = (meta.sheets || []).find(s => s.properties?.title === oldTitle)?.properties?.sheetId;
+    if (sheetId == null) continue;
+    renames.push({ updateSheetProperties: { properties: { sheetId, title: newTitle }, fields: 'title' } }); have.add(newTitle);
+  }
   const missing = TABS.filter(t => !have.has(t.title));
-  if (missing.length) await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}:batchUpdate`, { ...opts, method: 'POST', body: { requests: missing.map(t => ({ addSheet: { properties: { title: t.title, gridProperties: { frozenRowCount: 1 } } } })) } });
-  return { title: meta.properties?.title || '', added: missing.map(t => t.title) };
+  const requests = [...renames, ...missing.map(t => ({ addSheet: { properties: { title: t.title, gridProperties: { frozenRowCount: 1 } } } }))];
+  if (requests.length) await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}:batchUpdate`, { ...opts, method: 'POST', body: { requests } });
+  return { title: meta.properties?.title || '', added: missing.map(t => t.title), renamed: renames.map(q => q.updateSheetProperties.properties.title) };
 }
 // Export the given tabs: one values:batchClear, then one values:batchUpdate (RAW). Both touch cell values only — the
 // basic filter / hidden flag / formats set by applyLayout survive, so auto-sync never resets the user's month/trip filter.
