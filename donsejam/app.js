@@ -14,6 +14,13 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
   const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'테마 예산',stats:'통계'};
+  // Bottom-nav right slot (v12): the user picks one of these in 설정 → 화면; stored as record kind 'pref' {key:'navRight', value}. Default 통계.
+  // The chosen page leaves the ＋ menu (no duplicate entry); the previous one returns. Glyphs match the ⌂ home glyph style.
+  const NAV_RIGHT = {stats:{glyph:'▤',label:'통계'},saving:{glyph:'◇',label:'저축'},travel:{glyph:'◈',label:'테마'},settings:{glyph:'⚙︎',label:'설정'}};
+  const NAV_RIGHT_DEFAULT='stats', NAV_RIGHT_LABELS={stats:'통계',saving:'저축·투자',travel:'테마 예산',settings:'설정'};
+  // Singleton pref lookup: the newest row wins (a truncated/duplicated list must never flip the setting).
+  const pref=key=>{const rows=records.filter(r=>r.kind==='pref'&&r.key===key);return rows.length?rows.sort((a,b)=>Number(a.id)-Number(b.id))[rows.length-1]:undefined;};
+  const navRight=()=>{const v=pref('navRight')?.value;return NAV_RIGHT[v]?v:NAV_RIGHT_DEFAULT;};
   let records=[], email='', month=todayISO().slice(0,7), page='home', tab='expense', signup=false, edit=null, revision=0, timer, tripId='', authNote='', recovery=db.isRecoveryUrl(), booting=false;
   // Nickname (auth user_metadata.nickname): required at signup; accounts without one (Google sign-in, older accounts) get a blocking
   // prompt once per session (`nickAsked`). It is the only name other trip members ever see — emails stay in 설정 → 계정.
@@ -419,9 +426,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+rows(filtered.rows)+fixedHtml;
     return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
   }
-  function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page','<span>◇</span>저축',page==='saving'?'active':'','saving');
+  function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}const nr=navRight();dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page',`<span>${NAV_RIGHT[nr].glyph}</span>${NAV_RIGHT[nr].label}`,(page===nr?'active':'')+' nav-right',nr);
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
-    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen};
+    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,navRight:nr,navRightOptions:NAV_RIGHT_LABELS};
     const ex=typeof window.extras==='function'?window.extras:null;
     // 테마 예산 (travel) has no title row: the theme index is the first thing on the page.
     app.innerHTML=page==='home'?home():(page==='travel'?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
@@ -499,7 +506,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
 
     case 'goal-edit':return goalEdit();
     case 'cat-edit':if(r&&el)catEdit(r,el);return;
-    case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(nickname||'내 계정')}</small>${btn('logout','로그아웃','text')}</div>`);
+    // 설정 → 화면: right nav button choice → upsert the 'pref' row (newest wins), re-render dock + menu.
+    case 'nav-right':{if(!NAV_RIGHT[v])return;const cur=pref('navRight');if(cur?.value===v)return;const p=save({kind:'pref',key:'navRight',value:v},cur?.id);render();notify(`오른쪽 버튼을 ${NAV_RIGHT_LABELS[v]}(으)로 바꿨어요.`);await p;return;}
+    case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].filter(k=>k!==navRight()).map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(nickname||'내 계정')}</small>${btn('logout','로그아웃','text')}</div>`);
     case 'template-new':return editor('template',{target:v});case 'new':return editor(v);case 'edit':if(r)editor(r.kind,r);return;case 'budgets':return budgetSheet();
     // 빠른 기록 chips inside the entry sheet: fill the inputs / edit the template in place (label · amount · category chips) / delete it.
     case 'tpl-fill':return tplFill(r);

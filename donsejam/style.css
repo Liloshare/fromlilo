@@ -291,3 +291,5 @@ input.amt{font-variant-numeric:tabular-nums;text-align:right}input.amt[data-kp]{
 .kp-toggle{position:fixed;right:12px;bottom:max(88px,calc(env(safe-area-inset-bottom) + 84px));z-index:30;width:40px;height:40px;border-radius:50%;background:#fff;border:1px solid var(--line);box-shadow:0 4px 14px rgba(20,40,60,.14);font-size:18px;color:var(--quiet);padding:0}.kp-toggle[hidden]{display:none}
 body.kp-open{padding-bottom:280px}body.kp-open #dock{display:none}
 dialog.kp-open{margin-top:8px;margin-bottom:auto;max-height:calc(100dvh - 290px)}dialog.tall.kp-open{max-height:calc(100dvh - 290px)}dialog.kp-open>form,dialog.kp-open .trip-fields{padding-bottom:12px}
+/* v12 설정 → 화면: right nav button chips (record kind 'pref' navRight). */
+.nav-choice{display:flex;flex-wrap:wrap;gap:6px}.nchip{height:36px;padding:0 14px;border-radius:18px;background:#f1f4f7;border:1px solid var(--line);color:var(--quiet);font-size:13px;font-weight:650;white-space:nowrap}.nchip[aria-pressed=true]{background:var(--neon-grad);border-color:transparent;color:#fff;box-shadow:0 4px 12px rgba(34,211,160,.35)}.nav-label{font-size:13px;font-weight:650;color:var(--quiet);margin-bottom:6px}

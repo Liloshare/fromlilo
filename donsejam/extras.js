@@ -121,7 +121,7 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,theme='',esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today=''}) {
+  function extras(page, {records,month,tripId,theme='',esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today='',navRight='stats',navRightOptions={}}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => `<button type="button" class="tadd" data-ledger="new" data-value="${esc(kind)}" aria-label="${esc(label)}">＋</button>`;
     const autoTag = r => r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
@@ -172,7 +172,10 @@
       // Account panel: the ONLY place the email is shown; nickname (what trip members see) is edited inline here; 탈퇴 wipes every record then signs out.
       const account=panel('계정',`<div class="meta-line account-meta"><span class="account-email">${esc(email)}</span> · 기록 ${records.length}건</div><form id="ledger-nick-inline" class="nick-row"><label>닉네임<input name="nickname" type="text" required minlength="2" maxlength="12" autocomplete="nickname" value="${esc(nickname)}" placeholder="2~12자"></label><button class="primary">저장</button><p class="error" role="alert"></p></form><p class="account-foot">${btn('delete-account','탈퇴(계정·데이터 삭제)','danger')}<span class="legal-links"><a href="./privacy.html">개인정보처리방침</a> · <a href="./terms.html">이용약관</a></span></p>`);
       const monthBudgets=of('budget').filter(r=>r.month===month);
-      return itemsPanel+recurringPanel+templates+panel(`${Number(month.slice(5))}월 카테고리 예산 · ${money(total(monthBudgets))}`,list(monthBudgets,r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+icons+sheetsPanel+account;
+      // 화면: the bottom nav's right button (record kind 'pref' {key:'navRight', value}; app.js NAV_RIGHT). Chips = one per page, the active one mint.
+      const navChips=`<div class="nav-label">오른쪽 버튼</div><div class="nav-choice" role="radiogroup" aria-label="오른쪽 버튼">${Object.entries(navRightOptions).map(([k,label])=>`<button type="button" class="nchip" role="radio" data-ledger="nav-right" data-value="${esc(k)}" aria-checked="${k===navRight}" aria-pressed="${k===navRight}">${esc(label)}</button>`).join('')}</div>`;
+      const screen=panel('화면',navChips);
+      return itemsPanel+recurringPanel+templates+panel(`${Number(month.slice(5))}월 카테고리 예산 · ${money(total(monthBudgets))}`,list(monthBudgets,r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+screen+icons+sheetsPanel+account;
     }
     if (page==='travel') {
       // Layout: theme index → tab strip (전체 · the theme's groups by date desc; default = latest) → two-line header (name + tools / period · 👥 N명) → compact
