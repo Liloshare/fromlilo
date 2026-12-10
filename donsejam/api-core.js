@@ -262,18 +262,24 @@ export function createApi(client, options = {}) {
   /**
    * Whole list, paged. PostgREST caps every response at the project's max-rows (Supabase default 1000) and
    * supabase-js does NOT follow up, so a single select() silently drops the newest rows once the account
-   * passes 1000 records — the exact "saved but the row never shows up" symptom. Page with .range() until a
-   * short page comes back.
+   * passes 1000 records — the exact "saved but the row never shows up" symptom. Page 1 asks for the exact total
+   * (Prefer: count=exact) so the remaining ranges are fetched CONCURRENTLY (≈1 RTT for any size instead of one RTT
+   * per page); when no count comes back, fall back to sequential .range() pages until a short page.
    */
   async function listRecords() {
-    const out = [], who = await userId();
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await client.from(TABLE).select(COLUMNS).order('id', { ascending: true }).range(from, from + PAGE - 1);
-      if (error) throw translate(error);
-      if (!Array.isArray(data)) throw fail('내역 목록을 읽을 수 없어요.', 500);
-      for (const row of data) out.push(flatten(row, who));
-      if (data.length < PAGE) break;
+    const who = await userId();
+    const query = (from, withCount) => client.from(TABLE).select(COLUMNS, withCount ? { count: 'exact' } : undefined).order('id', { ascending: true }).range(from, from + PAGE - 1);
+    const check = ({ data, error }) => { if (error) throw translate(error); if (!Array.isArray(data)) throw fail('내역 목록을 읽을 수 없어요.', 500); return data; };
+    const first = await query(0, true);
+    const pages = [check(first)];
+    const total = Number.isInteger(first.count) ? first.count : null;
+    if (total != null) {
+      const rest = []; for (let from = PAGE; from < total; from += PAGE) rest.push(query(from, false));
+      for (const r of await Promise.all(rest)) pages.push(check(r));
+    } else {
+      for (let from = PAGE; pages.at(-1).length === PAGE; from += PAGE) pages.push(check(await query(from, false)));
     }
+    const out = []; for (const page of pages) for (const row of page) out.push(flatten(row, who));
     return scopeShared(out);
   }
 

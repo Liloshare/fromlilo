@@ -40,7 +40,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const cache=createCache(); let stale=false;
   function syncing(on){const d=$('#sync-dot');if(d)d.hidden=!on;}
   // Cache writes never block the UI (fire-and-forget); a slow cache read never delays a cold boot by more than ~1.5 s.
-  const persist=()=>{if(email)cache.save(email,records).catch(()=>{});};
+  // Snapshot write (IndexedDB) stays off the UI path: one deferred, coalesced save per burst (idle callback, 300 ms cap), fire-and-forget.
+  let persistTimer=0; const idle=cb=>typeof requestIdleCallback==='function'?requestIdleCallback(cb,{timeout:300}):setTimeout(cb,0);
+  const persist=()=>{if(persistTimer||!email)return;persistTimer=idle(()=>{persistTimer=0;if(email)cache.save(email,records.filter(r=>!isTmp(r.id))).catch(()=>{});});};
   const timeout=(ms,v)=>new Promise(r=>setTimeout(()=>r(v),ms));
   const btn = (action,text,cls='',value='') => `<button type="button" class="${cls}" data-ledger="${action}" data-value="${esc(value)}">${text}</button>`;
   const sum = rows => rows.reduce((n,r)=>n+(Number(r.amount)||0),0);
@@ -115,32 +117,66 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const verbs={POST:(id,data)=>db.createRecord(data),PUT:(id,data)=>db.updateRecord(id,data),DELETE:id=>db.deleteRecord(id)};
   const clearHash=()=>{if(location.hash)history.replaceState(null,'',location.pathname+location.search);};
   function loadError(message){app.innerHTML=panel('가계부를 불러오지 못했어요',`<p>${esc(message)}</p>${btn('reload','다시 불러오기','primary')}`);dock.hidden=true;}
-  // Local write log: every committed save/remove is appended with a sequence number. A list fetch remembers the sequence
-  // at its start and, when its response lands, replays the writes committed after that point (mergeWrites), so a response
-  // that was produced before a write can never hide the new row or bring a deleted one back. Entries older than a landed
-  // fetch are dropped (the server list already reflects them).
-  let writeSeq=0; const writeLog=[];
+  // Local write log: every save/remove is appended with a sequence number the moment it is applied locally (before its request
+  // leaves). A list fetch remembers the sequence at its start and, when its response lands, replays the writes logged after
+  // that point (mergeWrites), so a response produced before a write can never hide the new row or bring a deleted one back.
+  // Entries are dropped once their request has landed AND no fetch that predates them is still in flight.
+  let writeSeq=0, fetching=0; const writeLog=[];
   const writesSince=seq=>writeLog.filter(w=>w.seq>seq);
-  function settle(list,seq){ if(!Array.isArray(list))return list; const merged=mergeWrites(list,writesSince(seq)); for(let i=writeLog.length;i--;)if(writeLog[i].seq<=seq)writeLog.splice(i,1); return merged; }
+  function settle(list,seq){ if(!Array.isArray(list))return list; const merged=mergeWrites(list,writesSince(seq)); for(let i=writeLog.length;i--;)if(writeLog[i].seq<=seq&&writeLog[i].done)writeLog.splice(i,1); return merged; }
+  const prune=()=>{ if(!fetching) for(let i=writeLog.length;i--;)if(writeLog[i].done)writeLog.splice(i,1); };
+  // Every whole-list read goes through here so the write log knows whether a fetch is in flight.
+  async function fetchList(){ fetching++; try{ return await call(db.listRecords); } finally{ fetching--; } }
   // Revalidation re-renders only when the merged server list differs from what is on screen (keeps focus in the add row).
-  async function refresh(){ const ver=++revision, seq=writeSeq; const list=await call(db.listRecords); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); const next=settle(list,seq); const changed=stale||signature(next)!==signature(records); records=next; stale=false; if(changed)render(); persist(); }
-  // Mirror one saved mutation into the local list (and the write log) so the UI and the snapshot are current before refresh() lands.
-  function applyLocal(method,id,result){ if(method==='DELETE'){records=records.filter(r=>String(r.id)!==String(id));writeLog.push({seq:++writeSeq,method,id});return;} if(!result||typeof result!=='object'||result.id==null)return; const i=records.findIndex(r=>String(r.id)===String(result.id)); if(i<0)records.push(result); else records[i]=result; writeLog.push({seq:++writeSeq,method,id:result.id,record:result}); }
-  // Several record mutations in a row (e.g. the budget sheet) share one refresh.
-  // The saved rows are painted right away (optimistic list = server rows + the write log); refresh() then revalidates in the background.
+  let lastFetchAt=0;
+  async function refresh(){ const ver=++revision, seq=writeSeq; const list=await fetchList(); if(ver!==revision)return; if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.'); const next=settle(list,seq); lastFetchAt=Date.now(); const changed=stale||signature(next)!==signature(records); records=next; stale=false; if(changed)render(); persist(); }
+  // Background revalidation: never awaited by UI code. Our own writes are already mirrored locally, so the list is refetched only
+  // when something else may have changed it — the tab comes back to the foreground (at most once per REVALIDATE_MS), a write to a
+  // shared group (other members' rows), or a caller's explicit `force`. Errors are logged, never shown (nothing the user did failed).
+  const REVALIDATE_MS=5*60*1000;
+  function revalidate(force=false){ if(!email||stale)return; if(!force&&Date.now()-lastFetchAt<REVALIDATE_MS)return; refresh().catch(e=>console.warn('[donsejam] revalidate failed',e?.status||'',e?.message||e)); }
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')revalidate();});
+  // Mirror one mutation into the local list (and the write log). Returns the log entry so the sender can mark it done / swap ids.
+  function applyLocal(method,id,result){ if(method==='DELETE'){records=records.filter(r=>String(r.id)!==String(id));const w={seq:++writeSeq,method,id};writeLog.push(w);return w;} if(!result||typeof result!=='object'||result.id==null)return null; const i=records.findIndex(r=>String(r.id)===String(result.id)); if(i<0)records.push(result); else records[i]=result; const w={seq:++writeSeq,method,id:result.id,record:result}; writeLog.push(w); return w; }
+  // Optimistic writes. Each op is applied to `records` + the write log BEFORE its request leaves (a POST row gets a temporary id
+  // `tmp:<n>`), the UI renders at once, then the requests go out in parallel. A reply swaps the optimistic row for the server's
+  // (duplicates fetched meanwhile under the real id are dropped; tripId / selected group / open editor are remapped), a failure
+  // rolls that op back and rethrows. Our own writes no longer trigger a blocking refetch: before, 저장 waited for 1 write RTT +
+  // the paged list (2 RTTs at ~1400 rows) + 2 renders + the IndexedDB write before the modal closed (≈630 ms at 300 ms RTT locally,
+  // ≈1 s in production); now the sheet closes and the row shows in a few ms and the write lands in ≈1 RTT.
   // Resolves with the server's reply per op (the saved record for POST/PUT), so callers can pick up a new row's id.
-  // Writes go out in parallel (the budget sheet used to await one request per category); results are applied in op order.
-  let pending=0;
-  async function batch(ops){ pending++; try{ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean));
-    const out=await Promise.all(ops.map(([method,id,data])=>call(()=>verbs[method](id,data)))); ops.forEach(([method,id],i)=>applyLocal(method,id,out[i]));
-    if(ops.length){render();persist();} try {await refresh();}catch(e){if(email)loadError('변경은 저장됐지만 목록을 다시 불러와야 해요.');else notify(e.message);} changed(kinds); return out; }finally{pending--;} }
+  let pending=0, tmpSeq=0; const tmpIds=new Map(); // tmp id → Promise<real id> (an edit of a row whose POST is still in flight waits for it)
+  const isTmp=id=>String(id).startsWith('tmp:');
+  const realId=async id=>isTmp(id)&&tmpIds.has(String(id))?tmpIds.get(String(id)):id;
+  const sameRecord=(a,b)=>JSON.stringify(Object.entries(a||{}).sort())===JSON.stringify(Object.entries(b||{}).sort());
+  async function batch(ops,opts={}){ pending++; try{ const kinds=new Set(ops.map(([m,id,data])=>data?.kind||records.find(r=>String(r.id)===String(id))?.kind).filter(Boolean));
+    const resolvers=new Map();
+    const staged=ops.map(([method,id,data])=>{ const prev=records.find(r=>String(r.id)===String(id)); const tmp=method==='POST'?`tmp:${++tmpSeq}`:null; const rec=method==='DELETE'?null:{...data,id:tmp??id};
+      const entry=method==='DELETE'?applyLocal('DELETE',id):applyLocal(method,rec.id,rec); if(tmp)tmpIds.set(tmp,new Promise(res=>resolvers.set(tmp,res))); return {method,id,data,prev,tmp,rec,entry}; });
+    if(ops.length){render();persist();}
+    opts.staged?.(staged.map(s=>s.rec)); // optimistic rows (tmp ids) for callers that select the new row at once
+    const commit=(s,res)=>{ if(s.entry)s.entry.done=true; if(s.method==='DELETE')return;
+      const rec=res&&typeof res==='object'&&res.id!=null?res:s.rec, optId=String(s.tmp??s.id), real=String(rec.id);
+      if(optId!==real)records=records.filter(r=>String(r.id)!==real); const i=records.findIndex(r=>String(r.id)===optId); if(i<0)records.push(rec); else records[i]=rec;
+      if(s.entry){s.entry.id=rec.id;s.entry.record=rec;}
+      if(s.tmp){resolvers.get(s.tmp)(rec.id);tmpIds.delete(s.tmp);if(tripId===s.tmp)tripId=real;if(edit&&String(edit.id)===s.tmp)edit.id=rec.id;}
+      if(optId!==real||!sameRecord(rec,s.rec))render(); };
+    const rollback=s=>{ if(s.entry){const i=writeLog.indexOf(s.entry);if(i>=0)writeLog.splice(i,1);} const optId=String(s.tmp??s.id);
+      records=records.filter(r=>String(r.id)!==optId); if(s.prev)records.push(s.prev); if(s.tmp){resolvers.get(s.tmp)(s.tmp);tmpIds.delete(s.tmp);} render(); };
+    let failed=false;
+    const out=await Promise.all(staged.map(async s=>{ try{ const data=s.data&&isTmp(s.data.tripId)?{...s.data,tripId:await realId(s.data.tripId)}:s.data; const id=await realId(s.id); const res=await call(()=>verbs[s.method](id,data)); commit(s,res); return res; }
+      catch(e){ failed=true; rollback(s); throw e; } }));
+    prune(); persist(); changed(kinds);
+    // Rows of a shared group may be edited by its other members: revalidate (non-blocking) after touching one.
+    if(!failed&&ops.some(([m,id,data])=>{const t=data?.tripId??records.find(r=>String(r.id)===String(id))?.tripId;return t!=null&&records.find(r=>String(r.id)===String(t))?.shared;}))revalidate(true);
+    return out; }finally{pending--;} }
   // Google Sheets auto sync listens for this (sheets.js); one event per record kind touched.
   function changed(kinds){for(const kind of kinds)window.dispatchEvent(new CustomEvent('don:changed',{detail:{kind}}));}
-  // Save without re-fetching the whole list (sheetLink bookkeeping): patch the local copy and re-render.
-  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};applyLocal(id==null?'POST':'PUT',rec.id,rec);render();persist();return rec;}
-  async function quietRemove(id){await call(()=>db.deleteRecord(id));applyLocal('DELETE',id);render();persist();}
-  const mutate=(method,id,data)=>batch([[method,id,data]]);
-  const save=(payload,id)=>mutate(id==null?'POST':'PUT',id,payload), remove=id=>mutate('DELETE',id);
+  // Save without the batch bookkeeping (sheetLink): patch the local copy after the reply and re-render.
+  async function quiet(payload,id){const data={...payload};delete data.id;const saved=await call(()=>id==null?db.createRecord(data):db.updateRecord(id,data));const rec={...data,...(saved&&typeof saved==='object'?saved:{}),id:saved?.id??id};const w=applyLocal(id==null?'POST':'PUT',rec.id,rec);if(w)w.done=true;prune();render();persist();return rec;}
+  async function quietRemove(id){await call(()=>db.deleteRecord(id));const w=applyLocal('DELETE',id);w.done=true;prune();render();persist();}
+  const mutate=(method,id,data,opts)=>batch([[method,id,data]],opts);
+  const save=(payload,id,opts)=>mutate(id==null?'POST':'PUT',id,payload,opts), remove=id=>mutate('DELETE',id);
   // Boot: (1) if a snapshot exists for the last signed-in user, render it right away (no loading message) and show the small
   // 업데이트 중 dot; (2) session check and records query start together; (3) fresh data re-renders only when it differs.
   // A different user or a dead session wipes the snapshot. A network error while the snapshot is on screen just toasts.
@@ -155,7 +191,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   async function bootInner(ver){
     // Session check and records query start first (network / Supabase storage); the snapshot read (IndexedDB) runs
     // alongside and paints as soon as it lands — before the session resolves. Pointer user → optimistic render.
-    const seq=writeSeq, meP=db.me(), listP=db.listRecords(); meP.catch(()=>{}); listP.catch(()=>{});
+    const seq=writeSeq, meP=db.me(), listP=fetchList(); meP.catch(()=>{}); listP.catch(()=>{});
     const user=cache.lastUser(); const snap=user?await Promise.race([cache.load(user),timeout(1500,null)]):null;
     if(ver!==revision)return;
     if(snap){email=user;records=snap.records;stale=true;render();syncing(true);}
@@ -177,7 +213,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       if(ver!==revision)return;
       if(!Array.isArray(list))throw Error('내역 목록을 읽을 수 없어요.');
       const changed=!stale||signature(list)!==signature(records);
-      records=list;stale=false;syncing(false);
+      records=list;stale=false;syncing(false);lastFetchAt=Date.now();
       if(changed)render();else autofill().catch(e=>notify(e.message));
       persist();
       await joinPending();
@@ -548,7 +584,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     // Nickname: first-run blocking sheet (ledger-nick) or the inline editor in 설정 → 계정 (ledger-nick-inline). Member caches reload so chips pick the new name up.
     else if(f.id==='ledger-nick'||f.id==='ledger-nick-inline'){const r=await db.updateNickname(fields.nickname);nickname=String(r?.nickname||fields.nickname).trim();members.clear();delete sheet.dataset.block;sheet.close();render();notify('닉네임을 저장했어요.');}
     // 공동 만들기 (welcome screen or ＋ modal): selects the new group; with 함께 쓸 사람 초대 on, the invite link dialog opens right away.
-    else if(f.id==='ledger-trip-add'){const invite=!!fields.invite;const [t]=await save(window.extras.payload('trip',fields,{}));tripAddOpen=false;if(t?.id!=null)tripId=String(t.id);sheet.close();render();notify('공동을 만들었어요.');
+    else if(f.id==='ledger-trip-add'){const invite=!!fields.invite;let opt=null;const p=save(window.extras.payload('trip',fields,{}),undefined,{staged:([r])=>{opt=r;}});tripAddOpen=false;if(opt?.id!=null)tripId=String(opt.id);sheet.close();render();notify('공동을 만들었어요.');const [t]=await p;if(t?.id!=null&&tripId===String(opt?.id))tripId=String(t.id);
       if(invite&&t?.id!=null){try{const {token}=await db.createInvite(t.id);inviteDialog(t.id,token);}catch(ex){notify('초대 링크를 만들지 못했어요: '+ex.message);}}}
     else if(f.id==='ledger-sheet-link'){await sheets.linkExisting(fields.sheet);sheet.close();}
     else if(f.id==='ledger-forgot'){await db.resetPassword(fields.email.trim());sheet.close();notify('재설정 메일을 보냈어요. 메일의 링크를 눌러 주세요.');}
@@ -557,16 +593,16 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     else if(f.id==='ledger-icons'){const ops=iconOps(f);await batch(ops);notify(ops.length?'아이콘을 저장했어요.':'바뀐 내용이 없어요.');}
     else if(f.id==='ledger-items'||f.id==='ledger-recurring'){const ops=itemOps(f);await batch(ops);notify(ops.length?'항목을 저장했어요. 다음 달부터 새 금액으로 추가돼요.':'바뀐 내용이 없어요.');}
     // 저장 후 계속 (submitter name=continue): save, then reopen the same sheet with label/amount cleared and category/toggles kept.
-    else if(edit.extra){const {kind,id,original}=edit;const payload=window.extras.payload(kind,fields,original);const cont=id==null&&e.submitter?.name==='continue';await save(payload,id);
-      if(cont){const keep={tripId:payload.tripId,category:payload.category,timing:payload.timing,method:payload.method,payer:payload.payer,month:payload.month};editor(kind,keep);notify('저장했어요. 이어서 기록해요.');}else{sheet.close();notify('저장했어요.');}}
+    else if(edit.extra){const {kind,id,original}=edit;const payload=window.extras.payload(kind,fields,original);const cont=id==null&&e.submitter?.name==='continue';const p=save(payload,id);
+      if(cont){const keep={tripId:payload.tripId,category:payload.category,timing:payload.timing,method:payload.method,payer:payload.payer,month:payload.month};editor(kind,keep);notify('저장했어요. 이어서 기록해요.');}else{sheet.close();notify('저장했어요.');} await p;}
     else if(edit.modal){const {kind,id,original}=edit;const category=resolveCat(fields);const payload={...original,date:fields.date,label:String(fields.label||'').trim(),category,amount:Number(fields.amount),kind};delete payload.id;delete payload.auto;
       if(kind==='expense')payload.flow=fields.flow==='fixed'?'fixed':(original.flow==='fixed'&&!fields.flow?'fixed':'variable');
       if(!payload.label||!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date)))throw Error('내역과 날짜를 입력해 주세요.');if(!category)throw Error('카테고리를 골라 주세요.');if(!Number.isSafeInteger(payload.amount)||payload.amount<1)throw Error('금액을 확인해 주세요.');
       const q=quickState(kind);q.category=category;q.date=payload.date;const cont=id==null&&e.submitter?.name==='continue';
-      await save(payload,id);
-      if(cont){entrySheet(kind,{category,date:payload.date});notify(`${names[kind]}을 추가했어요. 이어서 기록해요.`);}else{sheet.close();notify(id==null?`${names[kind]}을 추가했어요.`:'저장했어요.');}}
-    else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;await save(payload,id);sheet.close();notify('저장했어요.');}
-  }catch(ex){err.textContent=ex.message;if(!f.isConnected)notify(ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
+      const p=save(payload,id);
+      if(cont){entrySheet(kind,{category,date:payload.date});notify(`${names[kind]}을 추가했어요. 이어서 기록해요.`);}else{sheet.close();notify(id==null?`${names[kind]}을 추가했어요.`:'저장했어요.');} await p;}
+    else {const {kind,target,id,original}=edit;const payload={...(id==null?{}:original),...fields,amount:Number(fields.amount),category:fields.category.trim(),kind};delete payload.id;delete payload.auto;if(!payload.category||(!payload.label?.trim()&&kind!=='budget'))throw Error('내역 이름과 카테고리를 입력해 주세요.');if(kind==='template')payload.target=target;const p=save(payload,id);sheet.close();notify('저장했어요.');await p;}
+  }catch(ex){err.textContent=ex.message;if(!f.isConnected||(sheet.contains(f)&&!sheet.open))notify('저장하지 못했어요: '+ex.message);}finally{delete f.dataset.busy;controls.forEach(x=>x.disabled=false);}});
   // App-shell service worker (sw.js beside index.html; scope ./). A waiting worker = a newer deploy: show a small toast whose
   // button tells it to take over, then reload once the controller changes. Skipped where SWs are unavailable (http, old browsers).
   let swWaiting=null;
@@ -578,7 +614,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
   // Test hooks for the write log / revalidation merge (tests/submenus.js "Autofill OK" block): start a list fetch by hand, save without refresh.
-  window.donData={refresh,quiet,pending:()=>pending,writes:()=>writeLog.length,records:()=>records,resetGenerated:()=>generated.clear(),uid:()=>uid,members:()=>members,sheetView,payerName};
+  window.donData={refresh,quiet,pending:()=>pending,writes:()=>writeLog.length,records:()=>records,render:()=>render(),resetGenerated:()=>generated.clear(),uid:()=>uid,members:()=>members,sheetView,payerName};
   // SIGNED_IN also fires when the tab returns from Google with the session in the hash; boot() is usually already running then (booting guard).
   db.onAuthChange(event=>{if(event==='PASSWORD_RECOVERY'&&!recovery){recovery=true;render();}else if(event==='SIGNED_OUT'&&email)reset();else if(event==='SIGNED_IN'&&!email&&!booting&&!recovery&&!$('#ledger-auth')?.dataset.busy)boot();});
   boot();
