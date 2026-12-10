@@ -40,14 +40,19 @@
 .fchip>span{display:inline-flex;align-items:center;gap:4px}.cemoji{font-style:normal;font-size:13px;line-height:1;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif}
 .auto-tag{font-style:normal;font-size:10px;font-weight:700;line-height:1.4;background:#fff3d6;color:#8a6410;border-radius:6px;padding:1px 5px;vertical-align:middle;white-space:nowrap}
 .more.fixed summary{flex-wrap:wrap;align-items:center;gap:4px 8px}.more.fixed summary::after{content:none}.more.fixed summary>span{flex:1 1 auto;display:flex;justify-content:space-between;gap:8px}.more.fixed summary>span::after{content:'+';font-weight:400}.more.fixed[open] summary>span::after{content:'−'}.fixed-manage{margin:8px 0 0;text-align:right}.fixed-manage .text{font-size:12px;padding:4px 6px}
-/* 고정지출 항목 / 저축·투자 월 납입 항목 (Settings): inline-editable rows; the dashed last row adds a new item. */
-.item-head,.item-row{display:grid;grid-template-columns:1.3fr 1fr 1fr 60px 44px 32px;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
-.item-row.rec{grid-template-columns:76px 1.3fr 1fr 44px 32px}.item-head{border-top:none;font-size:11px;color:var(--quiet);padding-bottom:2px}.item-head span:nth-child(3),.item-head span:nth-child(4){text-align:right}
-.item-row input,.item-row select{width:100%;min-width:0;padding:8px 8px;font-size:14px}.item-row input[type=number]{text-align:right}.item-row .text{padding:6px 2px;font-size:12px;white-space:nowrap}.item-row .icon{padding:6px 4px;text-align:center}
-.item-row.off input,.item-row.off select{opacity:.45;text-decoration:line-through}.item-row.new{border-top:1px dashed #cbddd5}.item-row.new input,.item-row.new select{background:#fbfdfc}
-#ledger-items .primary,#ledger-recurring .primary{margin-top:10px}
-@media(max-width:400px){.item-head,.item-row{grid-template-columns:1.2fr 1fr .9fr 46px 40px 26px;gap:4px}.item-row input,.item-row select{padding:8px 5px;font-size:13px}}
-.icon-row .row-icon{width:34px;height:34px;font-size:17px}.icon-row input{width:72px;text-align:center;padding:7px 8px;font-size:17px}.more.icons form{margin-top:4px}
+/* Settings (v14): section labels + read-only compact rows (.irow, 40px) that open the item modal; inactive items muted with a 중지 tag. */
+.sec-label{margin:18px 0 6px;font-size:12px;font-weight:600;color:var(--quiet);letter-spacing:.02em}.sec-label:first-child,.headline+.sec-label{margin-top:0}.sec-label+.panel{margin-top:0}
+.irows{display:flex;flex-direction:column;margin-top:4px}
+.irow{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:4px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:left;font:inherit;box-shadow:none;cursor:pointer}
+.irow:first-child{border-top:0}.irow-main{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;gap:6px;overflow:hidden}.irow-main b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.irow-main small{font-size:12px;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}.irow strong{flex:0 0 auto;font-size:14px;font-variant-numeric:tabular-nums}.irow .chev{color:var(--quiet);font-weight:500}
+.irow.off .irow-main b,.irow.off strong{color:var(--quiet);text-decoration:line-through}.off-tag{flex:0 0 auto;font-size:11px;font-style:normal;color:#b2563a;background:#fdf1ec;border-radius:999px;padding:1px 7px}
+.icon-row .row-icon{width:30px;height:30px;font-size:15px;border-radius:10px}
+/* Category icon modal: preview · category · emoji input, then a quick-pick grid. */
+.icon-pick{display:flex;align-items:center;gap:10px}.icon-pick .row-icon.big{width:44px;height:44px;font-size:24px;border-radius:14px}.icon-pick .icon-cat{flex:1 1 auto;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.icon-pick input{width:84px;flex:0 0 auto;text-align:center;font-size:20px;padding:8px}
+.emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px}.ebtn{height:38px;padding:0;border-radius:10px;background:#f6f9f7;font-size:19px;line-height:1;box-shadow:none;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif}.ebtn:hover{background:#e8f6ee}
+@media(max-width:360px){.emoji-grid{grid-template-columns:repeat(6,1fr)}}
+.item-form .day-field{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;margin:0;font-size:13px;color:var(--quiet)}.item-form .day-field span{flex:0 0 auto;white-space:nowrap}.item-form .day-field input{width:100%;min-width:0;text-align:center}
 @media(max-width:360px){.row-icon{width:34px;height:34px;font-size:17px}}
 /* Supabase auth extras: signup note, recovery hint, forgot-password link */
 .auth .note{margin:12px 0 0;padding:12px 14px;background:#edf7f2;border-radius:12px;font-size:14px;color:#0d5c47;line-height:1.5}.hint{font-size:14px;color:var(--quiet);margin:6px 0 0;line-height:1.5}.auth .forgot{color:var(--quiet);font-weight:600;font-size:13px}
@@ -167,7 +172,7 @@ main{padding-top:14px}@media(max-width:600px){main{padding-top:12px}}
 .rank{margin-top:2px}.rank-row{padding:7px 0 2px}.rank-bar{margin:4px 0 3px;height:6px}
 .sub-head{margin-top:10px}.sub{font-size:13px;margin-top:10px}.sub-head .text{padding:4px 6px;font-size:13px}
 .budget-row{padding:8px 0}.list-sum{padding:0 0 4px}.empty{padding:8px 0;font-size:13px}form{gap:8px;margin-top:10px}.day-head{margin-top:6px}.quick{margin-top:6px}
-.heat-legend{margin-top:4px;font-size:11px}.table-wrap{margin-top:6px}.item-head,.item-row{padding:4px 0}#ledger-items .primary,#ledger-recurring .primary,#ledger-icons .primary{margin-top:8px;padding:10px}
+.heat-legend{margin-top:4px;font-size:11px}.table-wrap{margin-top:6px}
 .split-row{padding:6px 0;font-size:13px}.bvs-foot{margin-bottom:4px}.bvs-legend{margin-top:4px}.more.icons summary{padding:6px 0}
 /* 설정 → 계정: the only place the email appears; nickname inline editor */
 .account-meta{word-break:break-all;margin-bottom:2px}.nick-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-top:6px}.nick-row label{font-size:12px;color:var(--quiet)}.nick-row input{padding:8px 10px;font-size:14px}.nick-row .primary{width:auto;padding:9px 14px;font-size:13px;box-shadow:none}.nick-row .error{grid-column:1/-1}
@@ -232,7 +237,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 @media(max-width:360px){.quick.cost{grid-template-columns:1fr 36px}.quick.cost [name=label]{grid-column:1/-1}.quick.cost.shared{grid-template-columns:1fr 1fr}.quick.cost.shared [name=label],.quick.cost.shared .add{grid-column:1/-1}.quick.cost.shared .add{width:100%}}
 /* --- v9 entry sheet: round ＋ opens a modal (bottom sheet on phones); 내역+금액 on one row, date row, category chips, template chips; nothing autofocuses on render --- */
 .panel-head .actions{align-items:center}.panel-head .actions .tadd{margin-left:4px}
-.entry{gap:10px}.entry-row{display:flex;gap:8px;align-items:center;min-width:0}.entry-row [name=label],.entry-row [name=tplLabel]{flex:1 1 auto;min-width:0}.entry-row [name=amount],.entry-row [name=tplAmount]{flex:0 0 120px;width:120px}
+.entry{gap:10px}.entry-row{display:flex;gap:8px;align-items:center;min-width:0}.entry-row [name=label],.entry-row [name=tplLabel]{flex:1 1 auto;min-width:0}.entry-row [name=amount],.entry-row [name=tplAmount],.entry-row [name=contribution]{flex:0 0 120px;width:120px}
 .entry-row.sub input[type=date]{flex:1 1 auto;min-width:0}.entry-row.sub .seg2,.entry-row.sub.cost-opts.edit .seg2{flex:1 1 0;width:auto;height:36px;min-width:0}.entry-row.sub.cost-opts.edit{display:flex;gap:8px}
 .entry .cat-chips{max-height:140px;overflow-y:auto;padding-bottom:2px}
 .tchips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px 2px}.tchips::-webkit-scrollbar{display:none}

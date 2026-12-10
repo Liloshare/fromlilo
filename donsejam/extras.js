@@ -146,26 +146,30 @@
     };
     const pick = chips || ((_,rows)=>({html:'',rows}));
     if (page==='settings') {
-      // Templates live here (not on Home); Home only offers a compact picker that prefills the inline entry row.
-      const group=(target,title)=>`<div class="sub-head"><h3 class="sub">${title}</h3>${btn('template-new','＋ 추가','text',target)}</div>`+list(of('template').filter(r=>r.target===target),r=>editRow(r,`${r.label} · ${r.category}`,money(r.amount)));
-      const templates=panel('자주 쓰는 내역(템플릿)',group('expense','지출')+group('income','수입'));
+      // v14 settings: three sections (계정 · 앱 설정 · 템플릿), read-only 40px rows; a tap opens the item modal (app.js itemSheet via data-ledger=edit),
+      // the round ＋ in each panel header opens it empty (data-ledger=new / template-new). No inline forms remain on this page.
+      const secLabel=t=>`<h3 class="sec-label">${t}</h3>`;
+      const plus=(action,value,label)=>`<button type="button" class="tadd" data-ledger="${action}" data-value="${esc(value)}" aria-label="${esc(label)}">＋</button>`;
+      // Compact row: label · muted meta · amount right; inactive items muted with a 중지 tag. Same `edit` action as every other row in the app.
+      const irow=(r,meta,amount)=>`<button type="button" class="irow${r.active===false?' off':''}" data-ledger="edit" data-value="${esc(r.id)}"><span class="irow-main"><b>${esc(r.label||'')}</b>${meta?`<small>${esc(meta)}</small>`:''}</span>${r.active===false?'<em class="off-tag">중지</em>':''}<strong>${esc(amount)}</strong></button>`;
+      const rows=(items,render,msg)=>items.length?`<div class="irows">${items.map(render).join('')}</div>`:empty(msg);
+      // Templates live here (not on Home); Home only offers a compact picker that prefills the entry sheet.
+      const tpls=of('template'), tplOf=t=>tpls.filter(r=>r.target===t);
+      const group=(target,title)=>tplOf(target).length?`<div class="sub-head"><h3 class="sub">${title}</h3></div>`+rows(tplOf(target),r=>irow(r,r.category,money(r.amount)),''):'';
+      const templates=panel('자주 쓰는 내역(템플릿)',tpls.length?group('expense','지출')+group('income','수입'):empty('아직 등록한 템플릿이 없어요.'),plus('template-new','expense','템플릿 추가'));
       // Recurring item lists (the spreadsheet's fixed list): kind='fixedItem' / kind='recurringItem'. app.js posts one row per active item
-      // into every current/future month; editing here changes future months only. Inline inputs + one 저장; 중지/재개 and ✕ act at once.
-      const num=(name,v,label,attrs='')=>`<input name="${name}" type="number" min="0" step="any" max="9007199254740991" inputmode="numeric" value="${esc(v??'')}" aria-label="${label}" placeholder="${label}" ${attrs}>`;
-      const txt=(name,v,label,max)=>`<input name="${name}" type="text" maxlength="${max}" value="${esc(v??'')}" aria-label="${label}" placeholder="${label}" autocomplete="off">`;
-      const state=r=>r.id==null?'':`${btn('item-toggle',r.active===false?'재개':'중지','text',r.id)}${btn('item-delete','✕','icon',r.id)}`;
-      const fixedRow=(r={})=>`<div class="item-row${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}>${txt('label',r.label,'항목',100)}${txt('category',r.category,'분류',80)}${num('amount',r.amount,'금액')}${num('day',r.day,'결제일','min="1" max="31"')}${state(r)}</div>`;
-      const recRow=(r={})=>`<div class="item-row rec${r.id==null?' new':''}${r.active===false?' off':''}"${r.id==null?'':` data-id="${esc(r.id)}"`}><select name="target" aria-label="종류"><option value="saving" ${r.target!=='investment'?'selected':''}>저축</option><option value="investment" ${r.target==='investment'?'selected':''}>투자</option></select>${txt('label',r.label,'항목',100)}${num('contribution',r.contribution,'월 납입액')}${state(r)}</div>`;
+      // into every current/future month; editing here changes future months only.
       const fixedItems=of('fixedItem'), recItems=of('recurringItem');
-      const itemsPanel=panel(`고정지출 항목 · 월 ${money(total(fixedItems.filter(r=>r.active!==false)))}`,`<form id="ledger-items"><div class="item-head"><span>항목</span><span>분류</span><span>금액</span><span>결제일</span></div>${fixedItems.length?fixedItems.map(fixedRow).join(''):empty('아직 고정지출 항목이 없어요.')}${fixedRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
-      const recurringPanel=panel(`저축·투자 월 납입 항목 · 월 ${money(total(recItems.filter(r=>r.active!==false),'contribution'))}`,`<form id="ledger-recurring">${recItems.length?recItems.map(recRow).join(''):empty('아직 월 납입 항목이 없어요.')}${recRow()}<p class="error" role="alert"></p><button class="primary">저장</button></form>`);
+      const itemsPanel=panel(`고정지출 항목 · 월 ${money(total(fixedItems.filter(r=>r.active!==false)))}`,rows(fixedItems,r=>irow(r,[r.category,r.day?`매월 ${r.day}일`:''].filter(Boolean).join(' · '),money(r.amount)),'아직 고정지출 항목이 없어요.'),plus('new','fixedItem','고정지출 항목 추가'));
+      const recurringPanel=panel(`저축·투자 월 납입 항목 · 월 ${money(total(recItems.filter(r=>r.active!==false),'contribution'))}`,rows(recItems,r=>irow(r,r.target==='investment'?'투자':'저축',money(r.contribution)),'아직 월 납입 항목이 없어요.'),plus('new','recurringItem','월 납입 항목 추가'));
       // Category icons: every category seen in expense/travel/budget/template (expense kind) and income records, with its current emoji editable.
       const ko=(a,b)=>a.localeCompare(b,'ko');
       const expCats=[...new Set([...of('expense'),...of('tripCost'),...of('budget'),...of('template').filter(r=>r.target!=='income')].map(r=>r.category).filter(Boolean))].sort(ko);
       const incCats=[...new Set([...of('income'),...of('template').filter(r=>r.target==='income')].map(r=>r.category).filter(Boolean))].filter(c=>!expCats.includes(c)).sort(ko);
-      const iconRow=(c,kind)=>`<div class="brow icon-row" data-cat="${esc(c)}" data-kind="${kind}"><span class="row-icon" aria-hidden="true">${esc(emoji(c,kind))}</span><b>${esc(c)}</b><input type="text" maxlength="8" value="${esc(emoji(c,kind))}" aria-label="${esc(c)} 아이콘" autocomplete="off"></div>`;
+      // Rows = emoji · category; a tap opens the small emoji modal (app.js iconSheet; action icon-edit carries the category, data-kind the fallback kind).
+      const iconRow=(c,kind)=>`<button type="button" class="irow icon-row" data-ledger="icon-edit" data-value="${esc(c)}" data-kind="${kind}"><span class="row-icon" aria-hidden="true">${esc(emoji(c,kind))}</span><span class="irow-main"><b>${esc(c)}</b></span><strong class="chev">›</strong></button>`;
       const iconRows=[...expCats.map(c=>iconRow(c,'expense')),...incCats.map(c=>iconRow(c,'income'))];
-      const icons=panel('카테고리 아이콘',iconRows.length?`<details class="more icons"><summary>아이콘 바꾸기 · ${iconRows.length}개 카테고리</summary><form id="ledger-icons"><div id="icon-rows">${iconRows.join('')}</div><p class="error" role="alert"></p><button class="primary">저장</button></form></details>`:empty('지출이나 수입을 기록하면 카테고리별 아이콘을 바꿀 수 있어요.'));
+      const icons=panel('카테고리 아이콘',iconRows.length?`<details class="more icons"><summary>아이콘 바꾸기 · ${iconRows.length}개 카테고리</summary><div class="irows">${iconRows.join('')}</div></details>`:empty('지출이나 수입을 기록하면 카테고리별 아이콘을 바꿀 수 있어요.'));
       // Google Sheets link panel comes from sheets.js (renders from records alone, so it works even when Google is unreachable).
       let sheetsPanel='';try{sheetsPanel=typeof sheets?.panel==='function'?sheets.panel({records,esc,btn,panel,empty}):'';}catch(e){sheetsPanel=panel('구글 시트 연동',empty('구글 시트 연동 화면을 불러오지 못했어요.'));}
       // Account panel: 탈퇴 wipes every record then signs out (app.js 'delete-account', double confirm); legal pages linked at the very bottom.
@@ -175,7 +179,8 @@
       // 화면: the bottom nav's right button (record kind 'pref' {key:'navRight', value}; app.js NAV_RIGHT). Chips = one per page, the active one mint.
       const navChips=`<div class="nav-label">오른쪽 버튼</div><div class="nav-choice" role="radiogroup" aria-label="오른쪽 버튼">${Object.entries(navRightOptions).map(([k,label])=>`<button type="button" class="nchip" role="radio" data-ledger="nav-right" data-value="${esc(k)}" aria-checked="${k===navRight}" aria-pressed="${k===navRight}">${esc(label)}</button>`).join('')}</div>`;
       const screen=panel('화면',navChips);
-      return itemsPanel+recurringPanel+templates+panel(`${Number(month.slice(5))}월 카테고리 예산 · ${money(total(monthBudgets))}`,list(monthBudgets,r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'))+screen+icons+sheetsPanel+account;
+      const budgets=panel(`${Number(month.slice(5))}월 카테고리 예산 · ${money(total(monthBudgets))}`,list(monthBudgets,r=>editRow(r,r.category,money(r.amount))),btn('budgets','예산 설정','text'));
+      return secLabel('계정')+account+sheetsPanel+secLabel('앱 설정')+screen+icons+budgets+secLabel('템플릿')+itemsPanel+recurringPanel+templates;
     }
     if (page==='travel') {
       // Layout: theme index → tab strip (전체 · the theme's groups by date desc; default = latest) → two-line header (name + tools / period · 👥 N명) → compact
