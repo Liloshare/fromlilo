@@ -5,8 +5,15 @@ import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 import { createApi } from './api-core.js';
 
+// The Google Sheets module (sheets.js) has its own OAuth redirect return for installed PWAs — also `#access_token=…`, but with a
+// `state` equal to the nonce it keeps in sessionStorage. That hash is not a Supabase session: leave it alone, sheets.js consumes it.
+const SHEETS_STATE_KEY = 'don:sheets-oauth-state';
+export function isSheetsOAuthReturn(params) {
+  try { const s = sessionStorage.getItem(SHEETS_STATE_KEY); return !!s && params?.state === s; } catch { return false; }
+}
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+  auth: { persistSession: true, autoRefreshToken: true, flowType: 'implicit',
+    detectSessionInUrl: (url, params) => Boolean(params.access_token || params.error || params.error_description || params.error_code) && !isSheetsOAuthReturn(params) },
 });
 
 const impl = createApi(supabase);

@@ -226,6 +226,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       records=list;stale=false;syncing(false);lastFetchAt=Date.now();
       if(changed)render();else autofill().catch(e=>notify(e.message));
       persist();
+      // Records are in: modules that parked work across a reload (sheets.js OAuth redirect return) may finish it now.
+      window.dispatchEvent(new CustomEvent('don:ready'));
       await joinPending();
       askNickname();
     }catch(e){

@@ -163,9 +163,92 @@ export async function fullExport(spreadsheetId, records, opts) {
 // ---------------------------------------------------------------------------------------------
 // Browser runtime: token (GIS token model), settings panel, actions, toast, debounced auto sync.
 const state = { ctx: null, token: null, busy: '', gisFailed: false, pending: new Set(), timer: 0, toast: null, toastKind: '', gisSrc: GIS_SRC, tokenClient: null, loginToasted: false, silentFailed: false,
+  // `needLogin` = a sync is waiting for an interactive Google login (set when the silent path cannot deliver a token; the
+  // toast and the 설정 panel show the same 로그인 button, cleared when a token lands). `env` = runtime detection, overridable in tests.
+  needLogin: false, env: null, resume: null,
   // Auto-sync retry queue: `known` = tabs confirmed to exist in the linked sheet (per session), `failures` = consecutive
   // flush failures (backoff index), `retryTimer` = the scheduled retry, `exhausted` = every retry failed → manual 다시 시도.
   known: { id: '', tabs: new Set() }, failures: 0, retryTimer: 0, exhausted: false, backoff: [2000, 5000, 15000] };
+// ---- OAuth redirect flow (installed PWA / in-app browsers) -----------------------------------------------------------
+// GIS's token model always opens a popup window — even the "silent" prompt:'' request — and relies on window.opener to hand
+// the token back. In a standalone PWA or a webview there is no opener: the popup becomes a top-level navigation, Google cannot
+// post the token back and lands on its sign-in help page (the Android first-save bug). In those environments every
+// interactive login goes through the OAuth2 implicit REDIRECT flow instead (this page → accounts.google.com → back here with
+// #access_token), and the silent GIS attempt is skipped entirely. The redirect only ever starts from the 로그인 button.
+export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const OAUTH_STATE_KEY = 'don:sheets-oauth-state', OAUTH_RESUME_KEY = 'don:sheets-oauth-resume';
+// Standalone = installed PWA (display-mode standalone / iOS navigator.standalone); webview = Android WebView ('wv') and the
+// common in-app browsers. Pure given {matchMedia, navigator} so tests can inject either.
+export function detectStandalone({ matchMedia, navigator: nav } = globalThis) {
+  try {
+    if (typeof matchMedia === 'function' && ['standalone', 'fullscreen', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`)?.matches)) return true;
+  } catch { /* ignore */ }
+  if (nav?.standalone === true) return true;
+  const ua = str(nav?.userAgent);
+  return /; wv\)|\bwv\b/.test(ua) || /FBAN|FBAV|Instagram|KAKAOTALK|NAVER\(inapp|Line\/|DaumApps|Whale\/.*Mobile.*inapp/i.test(ua);
+}
+function env() {
+  if (!state.env) state.env = { standalone: detectStandalone(), navigate: url => { location.assign(url); } };
+  return state.env;
+}
+const usesRedirect = () => !!env().standalone;
+// Pure: the implicit-flow authorization URL. `redirectUri` must be registered on the OAuth client (Authorized redirect URIs).
+export function redirectUrl({ clientId = GOOGLE_CLIENT_ID, redirectUri, state: nonce, hint = '', scope = SCOPE } = {}) {
+  const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'token', scope, include_granted_scopes: 'true', prompt: 'select_account', state: nonce });
+  if (hint) q.set('login_hint', hint);
+  return `${AUTH_URL}?${q}`;
+}
+// Pure: parse Google's return hash. Returns {token:{access_token,expires_at}} when the hash carries a token AND its state
+// equals `expected` (our nonce from sessionStorage), {error} for a Google error with a matching state, null otherwise —
+// so a Supabase OAuth return (#access_token without our nonce) or a stray hash is never consumed here.
+export function parseRedirectHash(hash, expected, at = Date.now()) {
+  const h = str(hash).replace(/^#/, ''); if (!h || !expected) return null;
+  const p = new URLSearchParams(h);
+  if (p.get('state') !== expected) return null;
+  if (p.get('error')) return { error: p.get('error') };
+  const access_token = p.get('access_token'); if (!access_token) return null;
+  return { token: { access_token, expires_at: at + (Number(p.get('expires_in')) || 3600) * 1000 } };
+}
+const nonce = () => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, '0')).join(''); } catch { return String(Math.random()).slice(2) + String(Date.now()); } };
+const redirectUri = () => location.origin + location.pathname;
+// Start the redirect flow (interactive only, from a click): remember the nonce + what to resume (pending tabs / intent), then
+// navigate. The returned promise never settles here — the page is about to unload; consumeRedirect() finishes the job on boot.
+function startRedirect(hint, resume) {
+  const st = nonce();
+  try { sessionStorage.setItem(OAUTH_STATE_KEY, st); sessionStorage.setItem(OAUTH_RESUME_KEY, JSON.stringify(resume || { intent: 'flush', tabs: [...state.pending] })); } catch { /* ignore */ }
+  env().navigate(redirectUrl({ redirectUri: redirectUri(), state: st, hint }));
+  return new Promise(() => {});
+}
+// Boot: consume Google's return hash when (and only when) its state matches our nonce; strip the hash; store the token; keep
+// the resume intent for resumeAfterRedirect(). Called from init() — before app.js reads the URL for Supabase/join params.
+export function consumeRedirect(hash = location.hash) {
+  let expected = ''; try { expected = sessionStorage.getItem(OAUTH_STATE_KEY) || ''; } catch { /* ignore */ }
+  const r = parseRedirectHash(hash, expected);
+  if (!r) return null;
+  try { sessionStorage.removeItem(OAUTH_STATE_KEY); } catch { /* ignore */ }
+  let resume = null; try { resume = JSON.parse(sessionStorage.getItem(OAUTH_RESUME_KEY) || 'null'); sessionStorage.removeItem(OAUTH_RESUME_KEY); } catch { /* ignore */ }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
+  if (r.error) { state.resume = { intent: 'error', error: r.error }; return r; }
+  storeToken(r.token); state.silentFailed = false; state.needLogin = false;
+  for (const t of resume?.tabs || []) if (TAB_TITLES.includes(t)) state.pending.add(t);
+  state.resume = resume || { intent: 'flush', tabs: [] };
+  return r;
+}
+// After the redirect brought us back with a token: once app.js has loaded the records ('don:ready'), finish what the click
+// started — flush the queued tabs, or continue 연동 / 기존 시트 연결 / 전체 내보내기. Runs at most once.
+async function resumeAfterRedirect() {
+  const c = state.ctx, r = state.resume; state.resume = null; if (!c || !r) return;
+  try {
+    if (r.intent === 'error') { c.notify(r.error === 'access_denied' ? '구글 로그인이 취소됐어요.' : '구글 로그인을 완료하지 못했어요.'); return; }
+    const token = validToken(); if (!token) return;
+    rememberHint({ access_token: token }).catch(() => {});
+    if (r.intent === 'connect') { if (!link()) await connect(); return; }
+    if (r.intent === 'link') { if (!link()) await linkExisting(r.input); return; }
+    if (r.intent === 'export') { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); return; }
+    if (state.pending.size) { await flush(true); if (!state.pending.size) c.notify('구글 시트에 반영했어요.'); }
+    else c.notify('구글 시트에 로그인했어요.');
+  } catch (e) { fail(e); }
+}
 const esc = v => str(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => Date.now();
 function loadToken() {
@@ -175,7 +258,7 @@ function loadToken() {
 }
 function storeToken(t) { state.token = t; try { sessionStorage.removeItem(TOKEN_KEY); if (t) localStorage.setItem(TOKEN_KEY, JSON.stringify(t)); else localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
 export function validToken() { const t = loadToken(); return t && t.expires_at > now() + 30000 ? t.access_token : null; }
-export function reset() { storeToken(null); state.pending.clear(); clearTimeout(state.timer); clearRetry(); hideToast(); state.loginToasted = false; state.silentFailed = false; state.known = { id: '', tabs: new Set() }; }
+export function reset() { storeToken(null); state.pending.clear(); clearTimeout(state.timer); clearRetry(); hideToast(); state.loginToasted = false; state.silentFailed = false; state.needLogin = false; state.resume = null; state.known = { id: '', tabs: new Set() }; }
 function clearRetry() { clearTimeout(state.retryTimer); state.retryTimer = 0; state.failures = 0; state.exhausted = false; }
 // Load the GIS script on first use only (the app never talks to Google until the user asks).
 function loadGis() {
@@ -188,11 +271,14 @@ function loadGis() {
     s.onerror = fail; document.head.appendChild(s);
   });
 }
-// Token request through GIS. `silent` = prompt:'' + login_hint (the Google account that consented at link time):
-// with an existing consent Google auto-selects that account and the popup closes by itself, no login screen.
-// Without a user gesture the popup cannot open (error popup_failed_to_open) → the caller falls back to one toast.
-// Both paths store the token (memory + localStorage) and remember the account email as login_hint.
-async function requestToken({ silent = false, hint = link()?.loginHint || '' } = {}) {
+// Token request. `silent` = GIS prompt:'' + login_hint (the Google account that consented at link time): with an existing
+// consent Google auto-selects that account and the popup closes by itself. Even this "silent" request opens a popup window,
+// so it is only ever attempted in a normal browser (never in a standalone PWA / webview, where usesRedirect() is true).
+// Interactive requests use the GIS popup in a normal browser and the redirect flow (startRedirect) in standalone mode;
+// `resume` tells the post-redirect boot what the click wanted. Both paths store the token (memory + localStorage).
+async function requestToken({ silent = false, hint = link()?.loginHint || '', resume = null } = {}) {
+  if (!silent && usesRedirect()) return startRedirect(hint, resume);
+  if (silent && usesRedirect()) throw Error('silent');
   await loadGis();
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -200,7 +286,7 @@ async function requestToken({ silent = false, hint = link()?.loginHint || '' } =
     const done = resp => {
       if (!resp?.access_token) return finish(Error(silent ? 'silent' : '구글 로그인이 취소됐어요.'));
       storeToken({ access_token: resp.access_token, expires_at: now() + (Number(resp.expires_in) || 3600) * 1000 });
-      state.silentFailed = false;
+      state.silentFailed = false; state.needLogin = false;
       rememberHint(resp).catch(() => {});
       finish(null, resp.access_token);
     };
@@ -227,16 +313,19 @@ async function rememberHint(resp) {
   }
   if (email && link() && !link().loginHint) await saveLink({ loginHint: email }, link().id);
 }
-// Silent first: with a stored login_hint try the hinted request; fall back to the interactive popup only when allowed.
-async function getToken(interactive) {
+// Auto-sync policy: silent only. With a stored login_hint (and not in standalone mode) try the hinted GIS request once per
+// session; otherwise, or when it fails, return null and mark `needLogin` — the caller shows the one-per-session toast whose
+// 로그인 button is the ONLY place an interactive prompt (popup or redirect) can start. `interactive` is true only inside a
+// user click (연동 / 내보내기 / 로그인 / 다시 시도). `resume` is carried into the redirect flow.
+async function getToken(interactive, resume = null) {
   const t = validToken(); if (t) return t;
   const hint = link()?.loginHint || '';
-  if (hint && !state.silentFailed) {
+  if (hint && !state.silentFailed && !usesRedirect()) {
     try { return await requestToken({ silent: true, hint }); }
     catch { state.silentFailed = true; }
   }
-  if (!interactive) return null;
-  return requestToken({ silent: false, hint });
+  if (!interactive) { state.needLogin = true; return null; }
+  return requestToken({ silent: false, hint, resume });
 }
 // Newest link wins (legacy accounts may hold several sheetLink rows from the pre-paging bug).
 const link = () => { const all = state.ctx?.records().filter(r => r.kind === 'sheetLink') || []; return all.length ? all.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a)) : null; };
@@ -254,8 +343,11 @@ export function panel({ records, btn, panel: wrap, esc: e = esc }) {
   const toggle = `<button type="button" class="toggle" role="switch" aria-checked="${auto}" data-ledger="sheets-autosync" data-value="${auto ? 'off' : 'on'}"><span class="knob"></span>자동 동기화 ${auto ? '켜짐' : '꺼짐'}</button>`;
   // Pending changes that failed to sync: state the fact and offer a manual retry (same path the toast button takes).
   const stuck = state.pending.size && (state.exhausted || state.failures) ? `<p class="sheets-warn sheets-stuck">미반영 변경 있음 · 시트에 아직 반영되지 않은 변경이 있어요.</p>` : '';
-  const retry = stuck ? btn('sheets-retry', '다시 시도', 'primary') : '';
-  return wrap('구글 시트 연동', meta + busy + stuck + `<div class="sheets-actions">${retry}<a class="${retry ? 'text' : 'primary'} sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경 내역은 ${auto ? '3초 뒤 자동으로' : '전체 내보내기 때'} 시트에 반영돼요.</p>`);
+  // Waiting for a Google login (silent token unavailable): same state as the toast, same 로그인 button (interactive inside the click).
+  const needLogin = state.needLogin && !validToken() ? `<p class="sheets-warn sheets-login">구글 시트 로그인이 필요해요${state.pending.size ? ' · 변경 내역이 로그인 뒤 반영돼요' : ''}</p>` : '';
+  const login = needLogin ? btn('sheets-sync-now', '로그인', 'primary') : '';
+  const retry = stuck && !login ? btn('sheets-retry', '다시 시도', 'primary') : '';
+  return wrap('구글 시트 연동', meta + busy + needLogin + stuck + `<div class="sheets-actions">${login}${retry}<a class="${retry || login ? 'text' : 'primary'} sheets-open" href="${e(sheetUrl(l.spreadsheetId))}" target="_blank" rel="noopener noreferrer">시트 확인하기 ↗</a>${btn('sheets-export', '지금 전체 내보내기', 'text')}${toggle}${btn('sheets-unlink', '연동 해제', 'text danger')}</div><p class="muted">변경 내역은 ${auto ? '3초 뒤 자동으로' : '전체 내보내기 때'} 시트에 반영돼요.</p>`);
 }
 function setBusy(text) { state.busy = text; state.ctx?.render(); }
 // Non-blocking toast with an action button (used when a sync needs a Google login click).
@@ -267,20 +359,23 @@ function toast(text, action, label, kind = action || text) {
   document.body.appendChild(el); state.toast = el; state.toastKind = kind;
 }
 function hideToast() { state.toast?.remove(); state.toast = null; state.toastKind = ''; }
-async function withToken(interactive, fn) {
-  let token = await getToken(interactive);
+async function withToken(interactive, fn, resume = null) {
+  let token = await getToken(interactive, resume);
   if (!token) return null;
   try { return await fn(token); }
   catch (e) {
-    if (e.status === 401) { storeToken(null); state.silentFailed = false; token = await getToken(interactive); if (token) return fn(token); return null; }
+    if (e.status === 401) { storeToken(null); state.silentFailed = false; token = await getToken(interactive, resume); if (token) return fn(token); return null; }
     throw e;
   }
 }
 // One non-blocking login toast per session: a change made without a usable Google session must not nag on every edit.
+// The dirty tabs stay queued; the button (or the 설정 panel's 로그인) runs the interactive request inside that click.
 function loginToast() {
+  state.needLogin = true;
   if (state.loginToasted) return;
   state.loginToasted = true;
-  toast('구글 로그인이 필요해요', 'sheets-sync-now', '로그인');
+  toast('구글 시트 로그인이 필요해요', 'sheets-sync-now', '로그인');
+  state.ctx?.render();
 }
 function fail(e) {
   const c = state.ctx; if (!c) return;
@@ -292,7 +387,7 @@ async function exportAll(interactive = true) {
   const c = state.ctx, l = link(); if (!l) throw Error('먼저 구글 시트를 연동해 주세요.');
   setBusy('전체 내보내기 중…');
   try {
-    const r = await withToken(interactive, token => fullExport(l.spreadsheetId, c.records(), { token }));
+    const r = await withToken(interactive, token => fullExport(l.spreadsheetId, c.records(), { token }), { intent: 'export' });
     if (!r) return false;
     state.pending.clear();
     await saveLink({ lastSyncAt: new Date().toISOString() }, l.id);
@@ -303,7 +398,7 @@ async function connect() {
   const c = state.ctx; if (link()) return;
   setBusy('구글 시트를 만드는 중…');
   try {
-    const token = await requestToken({ silent: false });
+    const token = validToken() || await requestToken({ silent: false, resume: { intent: 'connect' } });
     const made = await createSpreadsheet({ token });
     await saveLink({ spreadsheetId: made.spreadsheetId, title: made.title, lastSyncAt: null });
     rememberHint({ access_token: token }).catch(() => {});
@@ -322,7 +417,7 @@ export async function linkExisting(input) {
   if (link()) throw Error('이미 연동된 시트가 있어요. 먼저 연동을 해제해 주세요.');
   setBusy('시트를 확인하는 중…');
   try {
-    const token = await requestToken({ silent: false });
+    const token = validToken() || await requestToken({ silent: false, resume: { intent: 'link', input: id } });
     const info = await ensureTabs(id, { token });
     await saveLink({ spreadsheetId: id, title: info.title || SHEET_TITLE, lastSyncAt: null });
     rememberHint({ access_token: token }).catch(() => {});
@@ -339,7 +434,19 @@ export async function act(action, value) {
     case 'sheets-connect': try { await connect(); } catch (e) { c.render(); fail(e); } return;
     case 'sheets-link-existing': return c.dialog('기존 시트 연결', `<form id="ledger-sheet-link"><p class="hint">시트 주소(URL)나 ID를 넣으면 탭을 만들고 내보내기 때 덮어써요.</p><label>시트 주소 또는 ID<input name="sheet" type="text" required autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></label><p class="error" role="alert"></p><button class="primary">연결하고 내보내기</button></form>`);
     case 'sheets-export': try { if (await exportAll(true)) c.notify('구글 시트에 전체 내보내기를 마쳤어요.'); } catch (e) { fail(e); } return;
-    case 'sheets-sync-now': hideToast(); state.silentFailed = false; try { if (await exportAll(true)) c.notify('구글 시트에 반영했어요.'); } catch (e) { fail(e); } return;
+    // 로그인 (toast / 설정 panel): the ONLY entry to an interactive Google prompt for auto-sync — popup in a browser, redirect in a
+    // standalone PWA (the queue is carried across the redirect). With a token in hand, flush the queued tabs; nothing queued → full export.
+    case 'sheets-sync-now': {
+      hideToast(); state.silentFailed = false;
+      try {
+        const token = await getToken(true, { intent: 'flush', tabs: [...state.pending] });
+        if (!token) return;
+        state.needLogin = false; c.render();
+        if (state.pending.size) { await flush(true); if (!state.pending.size) c.notify('구글 시트에 반영했어요.'); }
+        else if (await exportAll(true)) c.notify('구글 시트에 반영했어요.');
+      } catch (e) { fail(e); }
+      return;
+    }
     case 'sheets-unlink': { const l = link(); hideToast(); if (!l) return; if (!confirm('구글 시트 연동을 해제할까요? 시트 자체는 삭제되지 않아요.')) return; state.pending.clear(); clearTimeout(state.timer); clearRetry(); state.known = { id: '', tabs: new Set() }; await c.remove(l.id); c.notify('구글 시트 연동을 해제했어요.'); return; }
     // Manual retry (failure toast or the 설정 panel): inside the user's click, so an expired Google session may prompt.
     case 'sheets-retry': { hideToast(); clearTimeout(state.retryTimer); state.retryTimer = 0; state.silentFailed = false; if (!state.pending.size) { clearRetry(); c.render(); c.notify('반영할 변경이 없어요.'); return; } try { await flush(true); } catch (e) { return syncFailed(e); } if (!state.pending.size) c.notify('구글 시트에 반영했어요.'); return; }
@@ -391,17 +498,22 @@ export function onChanged(kind) {
   for (const t of tabs) state.pending.add(t);
   // A new write restarts a stalled queue (fresh backoff cycle); a pending retry timer is folded into the 3 s debounce.
   if (state.exhausted) clearRetry(); else if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = 0; }
-  // Ask for the token now, while the user's click is still a fresh activation (popups are blocked from a timer):
-  // silent with login_hint when the link remembers the account; otherwise just the once-per-session toast.
-  if (!validToken() && !state.busy) { if (l.loginHint && !state.silentFailed) getToken(false).then(t => { if (!t) loginToast(); }).catch(() => {}); else loginToast(); }
+  // Ask for the token now, while the user's click is still a fresh activation (popups are blocked from a timer) — SILENT only:
+  // the hinted GIS request in a normal browser; no hint, silent already failed, or standalone PWA → just the once-per-session
+  // toast (and the 설정 panel's 로그인). Nothing here may open an interactive Google prompt.
+  if (!validToken() && !state.busy) { if (l.loginHint && !state.silentFailed && !usesRedirect()) getToken(false).then(t => { if (!t) loginToast(); }).catch(() => {}); else loginToast(); }
   schedule();
 }
 // ctx: {records(), quiet(payload,id) (save without a full reload), remove(id), notify, dialog, render}
 export function init(ctx) {
   state.ctx = ctx;
   window.addEventListener('don:changed', e => onChanged(e.detail?.kind));
+  // Returning from the OAuth redirect (standalone PWA): take the token out of the hash now, finish the click once the records are in.
+  try { consumeRedirect(); } catch { /* ignore */ }
+  if (state.resume) window.addEventListener('don:ready', () => { resumeAfterRedirect().catch(() => {}); }, { once: true });
   // Test/diagnostic hooks only; nothing here exposes the token.
   window.donSheets = { get pending() { return [...state.pending]; }, set gisSrc(v) { state.gisSrc = v; }, get gisFailed() { return state.gisFailed; }, get loginToasted() { return state.loginToasted; }, get silentFailed() { return state.silentFailed; },
     get failures() { return state.failures; }, get exhausted() { return state.exhausted; }, get retryScheduled() { return !!state.retryTimer; }, get knownTabs() { return [...state.known.tabs]; }, set backoff(v) { state.backoff = v; }, get toastKind() { return state.toastKind; },
+    get needLogin() { return state.needLogin; }, get env() { return env(); }, set env(v) { state.env = v ? { ...env(), ...v } : null; }, get resume() { return state.resume; }, resumeAfterRedirect,
     tabsFor, exportPlan, parseSpreadsheetId, flush, getToken };
 }
