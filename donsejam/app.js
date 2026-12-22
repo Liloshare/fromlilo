@@ -40,7 +40,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const tripById=id=>records.find(r=>r.kind==='trip'&&String(r.id)===String(id));
   const isSharedTrip=t=>!!(t&&(t.shared||(members.get(String(t.id))||[]).length>1));
   // Newest trip first, like the travel tab strip; tripId '' means "the latest one", 'all' = the 전체 tab (no single trip).
-  const currentTrip=()=>tripId==='all'?undefined:(tripId&&tripById(tripId)||records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||Number(b.id)-Number(a.id))[0]);
+  // The group the 테마 예산 page is showing (theme-aware; see extras.resolveTrip). Used by 비용 추가, 초대, members, Sheets filter.
+  const currentTrip=()=>tripId==='all'?undefined:(window.extras?.purposes?.resolveTrip?.(records,tripId,theme).current||(tripId&&tripById(tripId))||records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||Number(b.id)-Number(a.id))[0]);
   // Member list for a trip, fetched once per session (and again after invite/remove/leave); re-renders when it lands.
   async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel')render();}catch{}}
   // Records as the Google Sheets export sees them: payer uids resolved to names (never export a uid; '나' stays '나').

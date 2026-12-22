@@ -93,6 +93,19 @@
   };
   // The create form (#ledger-trip-add, submit handled by app.js): fields + 함께 쓸 사람 초대 toggle + one 만들기 button.
   const tripAddForm = ({esc=esc0, today='', emoji=()=>'🧾'}={}) => `<form id="ledger-trip-add" class="entry trip-form" aria-label="테마 예산 추가">${tripFields({},{esc,today,emoji,invite:true})}<p class="error" role="alert"></p><div class="entry-actions"><button class="primary">만들기</button></div></form>`;
+  // Which group the 테마 예산 page shows: a selected group wins over `theme` (its purpose becomes the theme); otherwise `theme`, or the
+  // purpose of the most recently created group (highest id); within the theme the default group is the latest by date. Used by the page
+  // AND by app.js `currentTrip()` so adding a cost / inviting always targets the visible group.
+  const resolveTrip = (records, tripId='', theme='') => {
+    const allTrips=records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')) || Number(b.id)-Number(a.id));
+    const newest=allTrips.slice().sort((a,b)=>Number(b.id)-Number(a.id))[0];
+    const picked0=tripId&&tripId!=='all'?allTrips.find(r=>String(r.id)===String(tripId)):null;
+    const themesSeen=[...new Set(allTrips.map(purposeOf))].sort((a,b)=>{const ia=PURPOSE_NAMES.indexOf(a),ib=PURPOSE_NAMES.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'ko');});
+    const curTheme=picked0?purposeOf(picked0):(theme&&themesSeen.includes(theme)?theme:(newest?purposeOf(newest):PURPOSE_DEFAULT));
+    const trips=allTrips.filter(t=>purposeOf(t)===curTheme);
+    const isAll=tripId==='all', current=isAll?null:(picked0||trips[0]);
+    return {allTrips,newest,picked0,themesSeen,curTheme,trips,current,isAll};
+  };
   // Trip period: date = 출발, optional endDate = 귀국 (legacy trips have date only). nights = whole days between, days = nights + 1.
   const dayOf = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||'')); return m ? Date.UTC(+m[1], +m[2]-1, +m[3]) : NaN; };
   const shortDate = s => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(s||'')); return m ? `${Number(m[1])}.${Number(m[2])}` : String(s||''); };
@@ -185,16 +198,10 @@
     if (page==='travel') {
       // Layout: theme index → tab strip (전체 · the theme's groups by date desc; default = latest) → two-line header (name + tools / period · 👥 N명) → compact
       // stats card (totals line · category chips · 사용자별 chips) → 비용 내역 with an inline add row. Members live in a popover behind 👥. No page title.
-      const allTrips=of('trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')) || Number(b.id)-Number(a.id));
       // 테마 예산 (v12): the page opens with a THEME INDEX (one tile per purpose present + ＋), then the group strip filtered to that theme
-      // (전체 first = analysis across the theme's groups), then the group content. A selected group wins over `theme` (its purpose becomes
-      // the theme); otherwise `theme` or the purpose of the most recently created group (highest id).
-      const newest=allTrips.slice().sort((a,b)=>Number(b.id)-Number(a.id))[0];
-      const picked0=tripId&&tripId!=='all'?allTrips.find(r=>String(r.id)===tripId):null;
-      const themesSeen=[...new Set(allTrips.map(purposeOf))].sort((a,b)=>{const ia=PURPOSE_NAMES.indexOf(a),ib=PURPOSE_NAMES.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'ko');});
-      const curTheme=picked0?purposeOf(picked0):(theme&&themesSeen.includes(theme)?theme:(newest?purposeOf(newest):PURPOSE_DEFAULT));
-      const trips=allTrips.filter(t=>purposeOf(t)===curTheme);
-      const isAll=tripId==='all', current=isAll?null:(picked0||trips[0]);
+      // (전체 first = analysis across the theme's groups), then the group content. Resolution lives in `resolveTrip` (shared with app.js
+      // `currentTrip()` so 비용 추가 / 초대 act on the group that is actually shown, not the newest-by-date one).
+      const {allTrips,picked0,themesSeen,curTheme,trips,current,isAll}=resolveTrip(records,tripId,theme);
       const tile=p=>`<button type="button" class="theme-tile" role="tab" data-ledger="theme-tab" data-value="${esc(p)}" aria-pressed="${p===curTheme}"><i class="tt-purpose" aria-hidden="true">${purposeEmoji(p)}</i><span>${esc(p)}</span></button>`;
       const themeIndex=`<div class="theme-index" role="tablist" aria-label="테마 선택">${allTrips.length?themesSeen.map(tile).join(''):''}<button type="button" class="theme-tile theme-add tadd" data-ledger="trip-add" data-value="${esc(allTrips.length?curTheme:'')}" aria-label="테마 예산 추가">＋</button></div>`;
       const tab=t=>`<button type="button" class="ttab" role="tab" data-ledger="trip-tab" data-value="${esc(t.id)}" aria-pressed="${t===current}">${sharedTrip(t,members)?'<i class="tt-shared" aria-label="공유">👥</i>':''}${esc(t.label)}</button>`;
@@ -284,9 +291,13 @@
       const listHead=(payers.active.size||picked.active.size)?`<div class="list-sum"><small>${labels} · ${shown.length}건 · 내 지출 ${money(total(mine(shown,me)))}</small><strong>${money(total(shown))}</strong></div>`:'';
       // Rows: emoji · label · (payer nickname, muted) · category pill · amount. Shared trips name every payer; private ones only non-나 payers.
       const tag=r=>((shared||!isMine(r,me))?`<em class="payer-tag" title="지출자">${esc(nameOf(payerKey(r)))}</em>`:'')+attrTags(r);
+      // Costs grouped under day headers (newest first); rows without a 일자 (legacy) sit last under '날짜 없음'.
+      const DOW=['일','월','화','수','목','금','토'];
+      const dayHead=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d||''));if(!m)return '날짜 없음';const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[dt.getDay()]})`;};
+      const byDay=rows=>{if(!rows.length)return empty('아직 등록한 항목이 없어요.');const sorted=rows.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));let out='',cur=null;for(const r of sorted){const d=String(r.date||'');if(d!==cur){cur=d;out+=`<div class="day-head">${esc(dayHead(d))}</div>`;}out+=txnRow(r,'expense',tag(r));}return out;};
       return strip+addForm
         +`<section class="panel trip">${head}${popover}${totals}${picked.bar}${payers.bar}</section>`
-        +`<section class="panel trip-costs"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${add('tripCost','비용 추가')}</div></div>${listHead}${list(shown,r=>txnRow(r,'expense',tag(r)))}</section>`;
+        +`<section class="panel trip-costs"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${add('tripCost','비용 추가')}</div></div>${listHead}${byDay(shown)}</section>`;
     }
     if (page==='stats') {
       const [y] = month.split('-').map(Number);
@@ -450,9 +461,13 @@
       case 'tripCost': { const used=records.filter(x=>x.kind==='tripCost'&&String(x.tripId)===tid).map(x=>x.category); if(r.category)used.push(r.category);
         const picker=`<div class="field-label">분류</div>`+catPicker(String(r.category??''),used,typeof categoryEmoji==='function'?categoryEmoji:(()=>'🧾'),esc,'',catsFor(trip));
         const row=`<div class="entry-row"><input name="label" type="text" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(r.label??'')}" enterkeyhint="next"><input name="amount" type="number" required min="0" step="any" max="${Number.MAX_SAFE_INTEGER}" inputmode="numeric" placeholder="금액" aria-label="실제 비용 (원)" value="${esc(r.amount??'')}" enterkeyhint="done"></div>`;
+        // 일자 (optional, default = today clamped into the group's period for new rows; legacy rows without a date stay blank).
+        const clampDay=d=>{if(!d)return '';const s=String(trip?.date||''),e=String(trip?.endDate||'');if(s&&d<s)return s;if(e&&d>e)return e;return d;};
+        const costDate=r.id==null?clampDay(String(today||'')):String(r.date||'');
+        const when=`<div class="entry-row sub cost-date"><label class="inline-date">일자<input name="date" type="date" value="${esc(costDate)}" aria-label="지출 일자"></label></div>`;
         // 현장 reads 당일 for non-travel purposes (stored value unchanged).
         const tLabels=purposeOf(trip)===PURPOSE_DEFAULT?TIMING:[TIMING[0],'당일'];
-        fields=row+`<div class="entry-row sub cost-opts edit">${seg2('timing',TIMING,timingOf(r),'지출 시점',esc,tLabels)}${seg2('method',METHOD,methodOf(r),'결제 수단',esc)}</div>`+payer+picker; break; }
+        fields=row+when+`<div class="entry-row sub cost-opts edit">${seg2('timing',TIMING,timingOf(r),'지출 시점',esc,tLabels)}${seg2('method',METHOD,methodOf(r),'결제 수단',esc)}</div>`+payer+picker; break; }
       case 'asset': fields=period+common+select('분류','category',ASSET_CATEGORIES,'현금')+amt('월말 평가액','amount',0); break;
       case 'goal': fields=input('목표 연도','year','number',r.year??month.slice(0,4),'min="2000" max="2100" step="1"')+amt('연말목표자산','amount',0); break;
       case 'assetTarget': fields=select('분류','category',ASSET_CATEGORIES,'현금')+input('목표 비중 (%)','percent','number',r.percent??0,'min="0" max="100" step="1"'); break;
@@ -497,6 +512,8 @@
       if(!['gain','year','percent'].includes(k)&&data[k]<0)throw Error('금액을 확인해 주세요.');
     }
     if(kind==='tripCost' && !data.tripId)throw Error('테마 예산을 먼저 선택해 주세요.');
+    // tripCost 일자: optional; blank → removed; must be YYYY-MM-DD.
+    if(kind==='tripCost' && 'date' in fields){const d=String(fields.date||'').trim();if(!d)delete data.date;else{if(!/^\d{4}-\d{2}-\d{2}$/.test(d))throw Error('일자를 확인해 주세요.');data.date=d;}}
     return data;
   };
   extras.metrics = metrics;
@@ -504,6 +521,6 @@
   extras.attrs = {timingOf, methodOf, TIMING, METHOD, TIMING_DEFAULT, METHOD_DEFAULT};
   extras.travel = {TRAVEL_CATS, CUSTOM, periodOf, shortDate, CAT_EMOJI, catsFor};
   // 공동 purposes: emoji + category template per purpose; `tripFormSync(form)` is called by app.js on purpose changes in the create/edit form.
-  extras.purposes = {PURPOSES, PURPOSE_NAMES, PURPOSE_DEFAULT, PURPOSE_MAX, CUSTOM_PURPOSE, CUSTOM_PURPOSE_VALUE:CUSTOM, purposeOf, purposeEmoji, purposeInfo, catsFor, tripFormSync, tripAddForm};
+  extras.purposes = {PURPOSES, PURPOSE_NAMES, PURPOSE_DEFAULT, PURPOSE_MAX, CUSTOM_PURPOSE, CUSTOM_PURPOSE_VALUE:CUSTOM, purposeOf, purposeEmoji, purposeInfo, catsFor, tripFormSync, tripAddForm, resolveTrip};
   window.extras=extras;
 })();

@@ -30,7 +30,7 @@ export const TABS = [
     rows: R => of(R, 'asset').sort(cmp('month', 'category', 'label')).map(r => [str(r.month), str(r.label), str(r.category), num(r.amount), str(r.id)]) },
   { title: '저축·투자', kinds: ['saving', 'investment'], header: ['월', '종류', '항목', '납입액', '이자·손익', 'ID'],
     rows: R => [...of(R, 'saving'), ...of(R, 'investment')].sort(cmp('month', 'kind', 'label')).map(r => [str(r.month), r.kind === 'saving' ? '저축' : '투자', str(r.label), num(r.contribution), num(r.gain), str(r.id)]) },
-  { title: RAW_TRIPS, kinds: ['trip', 'tripCost'], header: ['이름', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유'],
+  { title: RAW_TRIPS, kinds: ['trip', 'tripCost'], header: ['이름', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유', '일자'],
     rows: R => {
       // Shared groups (초대하기) export too; the 공유 column marks rows of a group someone else owns (Y) vs my own (N). 목적 = trip.purpose (legacy → 여행).
       // app.js hands records with payer already resolved to a display name ('나' for me), so uids never reach the sheet.
@@ -39,9 +39,10 @@ export const TABS = [
       const trips = of(R, 'trip').sort(cmp('date', 'label')), out = [], purpose = t => str(t.purpose).trim() || '여행';
       for (const t of trips) {
         const shared = t.shared ? 'Y' : 'N';
-        out.push([str(t.label), purpose(t), str(t.date), BUDGET_ITEM, '', '', num(t.budget), '', '', str(t.id), shared]);
-        for (const c of of(R, 'tripCost').filter(c => str(c.tripId) === str(t.id)).sort(cmp('category', 'label')))
-          out.push([str(t.label), purpose(t), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared]);
+        out.push([str(t.label), purpose(t), str(t.date), BUDGET_ITEM, '', '', num(t.budget), '', '', str(t.id), shared, '']);
+        // 일자 (L) = the cost's own date (v15); appended last so existing SUMIFS column refs (A–K) stay valid.
+        for (const c of of(R, 'tripCost').filter(c => str(c.tripId) === str(t.id)).sort(cmp('date', 'category', 'label')))
+          out.push([str(t.label), purpose(t), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared, str(c.date)]);
       }
       return out;
     } },

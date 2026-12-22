@@ -223,6 +223,8 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 /* 여행 기간: inline add = row 1 이름 · 예산, row 2 출발 · 귀국 · ＋; editor .period-row = 출발/귀국 side by side */
 .quick.trip-add{grid-template-columns:1fr 1fr 36px}.quick.trip-add [name=label]{grid-column:1/2}.quick.trip-add [name=budget]{grid-column:2/4}.quick.trip-add [name=date],.quick.trip-add [name=endDate]{min-width:0;padding:0 4px;font-size:12px}.quick.trip-add .add{grid-column:3/4}
 .period-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}.period-row>label{min-width:0}.period-row input[type=date]{min-width:0;padding:8px 6px;font-size:13px}.period-row .muted{font-weight:500;color:var(--quiet)}
+/* 테마 예산 비용 일자 (v15): one date field under 내역·금액 in the cost editor */
+.entry-row.sub.cost-date{display:block;margin-top:2px}.cost-date .inline-date{display:grid;gap:4px;min-width:0}.cost-date input[type=date]{width:100%;min-width:0;padding:8px 6px;font-size:13px}
 .trow .trow-when{overflow:hidden;text-overflow:ellipsis}
 /* 여행 비용 카테고리 chip picker: radio chips (presets + used extras + ＋ custom); wraps to 2 lines at 375px */
 .cat-chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}.cchip{position:relative;display:inline-flex;margin:0;gap:0;font-weight:650}
