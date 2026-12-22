@@ -29,6 +29,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   let tripAddOpen=false, membersOpen=false;
   // 테마 예산 index: `theme` = the selected purpose ('' = follow the selected group, else the most recently created group's purpose).
   let theme='';
+  // 테마 예산 bulk select (v15): long-press a cost row → selection mode; tap toggles rows; the bar offers 일자/분류 change + 삭제. Ids as strings.
+  let bulk=new Set(), bulkArmed=false;
   // Shared trips (supabase/sharing.sql): `uid` = my auth user id (payer key on shared trips); `members` caches tripMembers() per trip id
   // ([] = loading/unknown, owner first once loaded); a pending ?join= token waits in sessionStorage until the user is signed in.
   let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='테마 예산 초대를 수락하려면 로그인하세요';
@@ -42,6 +44,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Newest trip first, like the travel tab strip; tripId '' means "the latest one", 'all' = the 전체 tab (no single trip).
   // The group the 테마 예산 page is showing (theme-aware; see extras.resolveTrip). Used by 비용 추가, 초대, members, Sheets filter.
   const currentTrip=()=>tripId==='all'?undefined:(window.extras?.purposes?.resolveTrip?.(records,tripId,theme).current||(tripId&&tripById(tripId))||records.filter(r=>r.kind==='trip').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||Number(b.id)-Number(a.id))[0]);
+  // Selected cost rows (bulk mode) that still exist; a date clamped into a group's period (shared with the editor default).
+  const bulkRows=()=>records.filter(r=>r.kind==='tripCost'&&bulk.has(String(r.id)));
+  const clampDate=(d,trip)=>{if(!d)return '';const s=String(trip?.date||''),e=String(trip?.endDate||'');return s&&d<s?s:(e&&d>e?e:d);};
   // Member list for a trip, fetched once per session (and again after invite/remove/leave); re-renders when it lands.
   async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel')render();}catch{}}
   // Records as the Google Sheets export sees them: payer uids resolved to names (never export a uid; '나' stays '나').
@@ -466,7 +471,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   }
   function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}const nr=navRight();dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page',`<span>${NAV_RIGHT[nr].glyph}</span>${NAV_RIGHT[nr].label}`,(page===nr?'active':'')+' nav-right',nr);
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
-    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,navRight:nr,navRightOptions:NAV_RIGHT_LABELS};
+    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,navRight:nr,navRightOptions:NAV_RIGHT_LABELS,bulk};
     const ex=typeof window.extras==='function'?window.extras:null;
     // 테마 예산 (travel) has no title row: the theme index is the first thing on the page.
     app.innerHTML=page==='home'?home():(page==='travel'?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
@@ -525,11 +530,20 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();
     // Opening 여행 with a shared trip re-fetches the list (no realtime: this is how the other member's new rows show up).
-    case 'page':sheet.close();page=v;tripId='';tripAddOpen=false;membersOpen=false;render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
+    case 'page':sheet.close();page=v;tripId='';tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
     // Travel tab strip: pick a trip (or 전체); ＋ toggles the inline add form; 👥 N명 toggles the member popover in the header.
-    case 'trip-tab':tripId=v;tripAddOpen=false;membersOpen=false;render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
+    case 'trip-tab':tripId=v;tripAddOpen=false;membersOpen=false;bulk.clear();render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
     // Theme tile: switch theme, default group = the most recent one in it (tripId '' → extras picks it).
-    case 'theme-tab':theme=v;tripId='';tripAddOpen=false;membersOpen=false;render();return;
+    case 'theme-tab':theme=v;tripId='';tripAddOpen=false;membersOpen=false;bulk.clear();render();return;
+    // Bulk selection (테마 예산 costs): toggle / select all shown / clear / 일자 / 분류 / 삭제.
+    case 'bulk-toggle':{if(bulk.has(v))bulk.delete(v);else bulk.add(v);render();return;}
+    case 'bulk-all':{document.querySelectorAll('.trip-costs .txn[data-value]').forEach(el=>bulk.add(el.dataset.value));render();return;}
+    case 'bulk-clear':bulk.clear();render();return;
+    case 'bulk-date':{const rows=bulkRows();if(!rows.length)return;const cur=rows.every(r=>r.date===rows[0].date)?String(rows[0].date||''):'';const trip=currentTrip();
+      dialog(`일자 바꾸기 · ${rows.length}건`,`<form id="ledger-bulk-date" class="entry"><label>새 일자<input name="date" type="date" required value="${esc(cur||clampDate(todayISO(),trip))}"></label><p class="hint">선택한 ${rows.length}건의 일자가 모두 바뀌어요.</p><p class="error" role="alert"></p><div class="entry-actions"><button class="primary">바꾸기</button></div></form>`);return;}
+    case 'bulk-cat':{const rows=bulkRows();if(!rows.length)return;const trip=currentTrip();const used=records.filter(x=>x.kind==='tripCost'&&String(x.tripId)===String(trip?.id)).map(x=>x.category);const cur=rows.every(r=>r.category===rows[0].category)?String(rows[0].category||''):'';
+      const tr=window.extras?.travel;dialog(`분류 바꾸기 · ${rows.length}건`,`<form id="ledger-bulk-cat" class="entry">${tr.catPicker(cur,used,categoryEmoji,esc,'',tr.catsFor(trip))}<p class="hint">선택한 ${rows.length}건의 분류가 모두 바뀌어요.</p><p class="error" role="alert"></p><div class="entry-actions"><button class="primary">바꾸기</button></div></form>`);sheet.classList.add('tall');return;}
+    case 'bulk-delete':{const rows=bulkRows();if(!rows.length)return;if(!confirm(`선택한 ${rows.length}건을 삭제할까요?`))return;bulk.clear();const p=batch(rows.map(r=>['DELETE',r.id]));notify(`${rows.length}건을 삭제했어요.`);await p;return;}
     // 전체 tab category legend: highlight one category across every trip's stacked bar (no re-render; state lives on the card).
     case 'cat-hl':{const card=el.closest('.panel');if(!card)return;const on=card.dataset.hl===v?'':v;if(on)card.dataset.hl=on;else delete card.dataset.hl;card.querySelectorAll('rect.seg').forEach(n=>n.classList.toggle('hl',!!on&&n.dataset.cat===on));card.querySelectorAll('.lg').forEach(x=>x.setAttribute('aria-pressed',String(!!on&&x.dataset.value===on)));return;}
     // ＋ opens the one-screen create flow as a tall modal (same form as the welcome screen).
@@ -601,7 +615,23 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     }
     return ops;
   }
-  document.addEventListener('click',async e=>{if(e.target.closest('.cat-select,.cat-new'))return;const b=e.target.closest('[data-ledger]');if(!b)return;if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
+  document.addEventListener('click',async e=>{if(e.target.closest('.cat-select,.cat-new'))return;
+    // Long-press just armed selection mode: swallow the click that follows the pointerup.
+    if(bulkArmed){bulkArmed=false;e.preventDefault();e.stopPropagation();return;}
+    const b=e.target.closest('[data-ledger]');if(!b)return;
+    // In selection mode a tap on a cost row toggles it instead of opening the editor (the pill's inline select is skipped too).
+    if(bulk.size&&b.dataset.ledger==='edit'&&b.closest('.trip-costs')){e.preventDefault();bulk.has(b.dataset.value)?bulk.delete(b.dataset.value):bulk.add(b.dataset.value);render();return;}
+    if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
+  // Long-press (≈450 ms, < 8 px travel) on a 테마 예산 cost row enters selection mode with that row selected. Mouse right-click/contextmenu is
+  // suppressed on those rows so the browser menu never fights the gesture; `window.donBulk` = test hook (select/arm without timers).
+  let lp=null;
+  const lpCancel=()=>{if(lp){clearTimeout(lp.t);lp=null;}};
+  document.addEventListener('pointerdown',e=>{const row=e.target.closest('.trip-costs .txn[data-value]');if(!row||e.button>0||e.target.closest('.cat-pill'))return;lpCancel();
+    lp={x:e.clientX,y:e.clientY,t:setTimeout(()=>{lp=null;bulkArmed=true;bulk.add(row.dataset.value);if(navigator.vibrate)try{navigator.vibrate(10);}catch{}render();},450)};});
+  document.addEventListener('pointermove',e=>{if(lp&&Math.hypot(e.clientX-lp.x,e.clientY-lp.y)>8)lpCancel();});
+  ['pointerup','pointercancel','scroll'].forEach(t=>document.addEventListener(t,()=>{lpCancel();},{capture:true,passive:true}));
+  document.addEventListener('contextmenu',e=>{if(e.target.closest('.trip-costs .txn'))e.preventDefault();});
+  window.donBulk={select:id=>{bulk.add(String(id));render();},ids:()=>[...bulk],clear:()=>{bulk.clear();render();}};
   // --- Inline category edit: the row's pill becomes a <select> (categories in use + budget categories + 새 카테고리…); a pick saves at once,
   // 새 카테고리… swaps in a text input (Enter saves). Escape or focusing elsewhere cancels and re-renders the row.
   const NEW_CAT='__new__';
@@ -625,7 +655,13 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // Template modal: switching 지출/수입 swaps the category chip strip (categories differ per kind); typed label/amount stay.
   document.addEventListener('change',e=>{const t=e.target;if(t.name!=='target'||!t.closest('.item-form[data-kind=template]'))return;const strip=t.closest('form').querySelector('.cat-chips');if(strip)strip.outerHTML=catChips(t.value==='income'?'income':'expense','');});
   // Amount inputs display '12,000' (keypad.js); keypad.formData() reads their raw numbers so `fields.amount` stays a plain number string.
-  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-budgets','ledger-forgot','ledger-recover','ledger-sheet-link','ledger-nick','ledger-nick-inline','ledger-trip-add'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';keypad.close();const fields=Object.fromEntries(keypad.formData(f));delete fields.continue;const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+  document.addEventListener('submit',async e=>{const f=e.target;if(!['ledger-entry','ledger-auth','ledger-budgets','ledger-forgot','ledger-recover','ledger-sheet-link','ledger-nick','ledger-nick-inline','ledger-trip-add','ledger-bulk-date','ledger-bulk-cat'].includes(f.id))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='1';keypad.close();const fields=Object.fromEntries(keypad.formData(f));delete fields.continue;const controls=[...f.querySelectorAll('button,input,select')];controls.forEach(x=>x.disabled=true);const err=f.querySelector('.error');err.textContent='';try{
+    // Bulk 일자 / 분류 for selected 테마 예산 costs: one PUT per row (optimistic batch), selection cleared, sheet closed first.
+    if(f.id==='ledger-bulk-date'||f.id==='ledger-bulk-cat'){const rows=bulkRows();if(!rows.length)throw Error('선택한 항목이 없어요.');let patch;
+      if(f.id==='ledger-bulk-date'){const d=String(fields.date||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(d))throw Error('일자를 확인해 주세요.');patch={date:d};}
+      else{const tr=window.extras?.travel;let c=String(fields.category||'').trim();if(c===tr.CUSTOM)c=String(fields.categoryCustom||'').trim();if(!c)throw Error('분류를 골라 주세요.');if([...c].length>80)throw Error('분류는 80자 이내로 적어 주세요.');patch={category:c};}
+      // Clear the selection BEFORE batch(): batch renders synchronously, so the bar would otherwise survive until the next render.
+      const n=rows.length;bulk.clear();const p=batch(rows.map(r=>['PUT',r.id,{...r,...patch}]));sheet.close();notify(`${n}건을 바꿨어요.`);await p;return;}
     if(f.id==='ledger-auth'){const em=fields.email.trim();if(signup){const r=await db.signup(em,fields.password,fields.nickname);if(!r.confirmed){signup=false;authNote=`${em} 주소로 확인 메일을 보냈어요. 메일의 링크를 눌러 가입을 완료한 뒤 로그인해 주세요.`;render();notify('확인 메일을 보냈어요.');return;}}else await db.login(em,fields.password);authNote='';await boot();}
     // Nickname: first-run blocking sheet (ledger-nick) or the inline editor in 설정 → 계정 (ledger-nick-inline). Member caches reload so chips pick the new name up.
     else if(f.id==='ledger-nick'||f.id==='ledger-nick-inline'){const r=await db.updateNickname(fields.nickname);nickname=String(r?.nickname||fields.nickname).trim();members.clear();delete sheet.dataset.block;sheet.close();render();notify('닉네임을 저장했어요.');}

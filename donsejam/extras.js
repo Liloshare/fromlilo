@@ -134,7 +134,7 @@
     return {income,fixed,variable,travel,totalExpense,saving,investment,saveInvest,net:income-totalExpense-saveInvest,
       assetTotal:total(monAssets),investVal:total(monAssets.filter(r=>r.category==='연금'||r.category==='투자')),monAssets};
   }
-  function extras(page, {records,month,tripId,theme='',esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today='',navRight='stats',navRightOptions={}}) {
+  function extras(page, {records,month,tripId,theme='',esc,money,btn,panel,empty,chips,categoryEmoji,txn,sheets,me='',members,payerName,email='',nickname='',tripAddOpen=false,membersOpen=false,today='',navRight='stats',navRightOptions={},bulk=new Set()}) {
     const of = kind => records.filter(r=>r.kind===kind);
     const add = (kind,label) => `<button type="button" class="tadd" data-ledger="new" data-value="${esc(kind)}" aria-label="${esc(label)}">＋</button>`;
     const autoTag = r => r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
@@ -294,10 +294,15 @@
       // Costs grouped under day headers (newest first); rows without a 일자 (legacy) sit last under '날짜 없음'.
       const DOW=['일','월','화','수','목','금','토'];
       const dayHead=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d||''));if(!m)return '날짜 없음';const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[dt.getDay()]})`;};
-      const byDay=rows=>{if(!rows.length)return empty('아직 등록한 항목이 없어요.');const sorted=rows.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));let out='',cur=null;for(const r of sorted){const d=String(r.date||'');if(d!==cur){cur=d;out+=`<div class="day-head">${esc(dayHead(d))}</div>`;}out+=txnRow(r,'expense',tag(r));}return out;};
+      // Bulk selection (long-press → app.js `bulk`): selected rows get `.sel` + a check mark; a sticky bar above the list offers the actions.
+      const selRow=r=>{const html=txnRow(r,'expense',tag(r));return bulk.has(String(r.id))?html.replace('class="txn"','class="txn sel" aria-pressed="true"'):html;};
+      const byDay=rows=>{if(!rows.length)return empty('아직 등록한 항목이 없어요.');const sorted=rows.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));let out='',cur=null;for(const r of sorted){const d=String(r.date||'');if(d!==cur){cur=d;out+=`<div class="day-head">${esc(dayHead(d))}</div>`;}out+=selRow(r);}return out;};
+      const selN=shown.filter(r=>bulk.has(String(r.id))).length;
+      const bulkBar=bulk.size?`<div class="bulk-bar" role="toolbar" aria-label="선택 항목 작업"><strong>${selN}건 선택</strong><div class="bulk-acts">${btn('bulk-all','전체','text')}${btn('bulk-date','일자','text')}${btn('bulk-cat','분류','text')}${btn('bulk-delete','삭제','text danger')}${btn('bulk-clear','취소','text')}</div></div>`
+        :`<p class="bulk-hint">항목을 꾹 누르면 여러 개를 골라 일자·분류를 한 번에 바꿀 수 있어요.</p>`;
       return strip+addForm
         +`<section class="panel trip">${head}${popover}${totals}${picked.bar}${payers.bar}</section>`
-        +`<section class="panel trip-costs"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${add('tripCost','비용 추가')}</div></div>${listHead}${byDay(shown)}</section>`;
+        +`<section class="panel trip-costs${bulk.size?' bulk-on':''}"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${add('tripCost','비용 추가')}</div></div>${listHead}${costs.length?bulkBar:''}${byDay(shown)}</section>`;
     }
     if (page==='stats') {
       const [y] = month.split('-').map(Number);
@@ -519,7 +524,7 @@
   extras.metrics = metrics;
   extras.payer = {payerOf, payerKey, isMine, sharedTrip, ME};
   extras.attrs = {timingOf, methodOf, TIMING, METHOD, TIMING_DEFAULT, METHOD_DEFAULT};
-  extras.travel = {TRAVEL_CATS, CUSTOM, periodOf, shortDate, CAT_EMOJI, catsFor};
+  extras.travel = {TRAVEL_CATS, CUSTOM, periodOf, shortDate, CAT_EMOJI, catsFor, catPicker};
   // 공동 purposes: emoji + category template per purpose; `tripFormSync(form)` is called by app.js on purpose changes in the create/edit form.
   extras.purposes = {PURPOSES, PURPOSE_NAMES, PURPOSE_DEFAULT, PURPOSE_MAX, CUSTOM_PURPOSE, CUSTOM_PURPOSE_VALUE:CUSTOM, purposeOf, purposeEmoji, purposeInfo, catsFor, tripFormSync, tripAddForm, resolveTrip};
   window.extras=extras;
