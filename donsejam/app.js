@@ -4,6 +4,7 @@ import './extras.js';
 import * as keypad from './keypad.js';
 import * as db from './api.js';
 import * as sheets from './sheets.js';
+import * as fx from './fx.js';
 import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
 (() => {
   'use strict';
@@ -589,6 +590,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'cat-hl':{const card=el.closest('.panel');if(!card)return;const on=card.dataset.hl===v?'':v;if(on)card.dataset.hl=on;else delete card.dataset.hl;card.querySelectorAll('rect.seg').forEach(n=>n.classList.toggle('hl',!!on&&n.dataset.cat===on));card.querySelectorAll('.lg').forEach(x=>x.setAttribute('aria-pressed',String(!!on&&x.dataset.value===on)));return;}
     // ＋ opens the one-screen create flow as a tall modal (same form as the welcome screen).
     case 'trip-add':return tripCreate(v);
+    // 환율 banner (fx.js): country select · live converter · KRW→foreign table · wallpaper PNG export.
+    case 'fx':return fx.open(currentTrip()?.label||'');case 'fx-save':return fx.save();
     case 'members-toggle':membersOpen=!membersOpen;render();return;
     // Shared trips (owner): invite link dialog (token reused while active), copy, 링크 리셋 = revoke + new token; member chips ✕. Member: 나가기.
     case 'invite':{const t=tripById(v);if(!t||t.shared)return;const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);return;}
@@ -736,6 +739,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function swRegister(){if(!('serviceWorker' in navigator)||window.donNoSW)return;let reloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swWaiting&&!reloading){reloading=true;location.reload();}});navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(swTrack).catch(()=>{});}
   window.donSW={register:swRegister,toast:swToast,waiting:()=>swWaiting};
   sheets.init({records:sheetView,quiet,remove,notify,dialog,render:()=>render()});
+  fx.init({dialog,sheet,notify,esc});
   // Test hooks only (tests/submenus.js): re-run boot as a fresh page would, and peek at / seed the snapshot store.
   window.donCache={reboot:()=>{revision++;email='';records=[];stale=false;return boot();},load:u=>cache.load(u),save:(u,l)=>cache.save(u,l),lastUser:()=>cache.lastUser()};
   // Test hooks for the write log / revalidation merge (tests/submenus.js "Autofill OK" block): start a list fetch by hand, save without refresh.

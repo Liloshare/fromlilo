@@ -309,7 +309,7 @@
       // v16: the rows (and the sticky bulk bar) live in `.list-scroll`, an inner scroller sized by app.js fitLists() so the stats card stays put.
       return strip+addForm
         +`<section class="panel trip">${head}${popover}${totals}${picked.bar}${payers.bar}</section>`
-        +`<section class="panel trip-costs${bulk.size?' bulk-on':''}"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${add('tripCost','비용 추가')}</div></div>${listHead}<div class="list-scroll">${costs.length?bulkBar:''}${byDay(shown)}</div></section>`;
+        +`<section class="panel trip-costs${bulk.size?' bulk-on':''}"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${btn('fx','환율','text')}${add('tripCost','비용 추가')}</div></div>${listHead}<div class="list-scroll">${costs.length?bulkBar:''}${byDay(shown)}</div></section>`;
     }
     if (page==='stats') {
       const [y] = month.split('-').map(Number);

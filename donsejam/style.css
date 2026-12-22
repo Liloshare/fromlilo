@@ -311,3 +311,10 @@ dialog.kp-open{margin-top:8px;margin-bottom:auto;max-height:calc(100dvh - 290px)
 .list-scroll{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;position:relative}
 .list-scroll>.day-head:first-child{margin-top:0}.list-scroll .bulk-bar{position:sticky;top:0}
 body.list-fit main{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+/* v17 환율 banner (fx.js): country select + 기타 code, rate line, two-way converter, KRW→foreign table, 이미지로 저장. */
+dialog.tall .fx{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:10px;align-content:start}
+.fx-pick{display:flex;gap:8px}.fx-pick select{flex:1 1 auto;height:40px;font-size:14px;padding:0 8px;border-radius:12px}.fx-pick [name=fx-code]{flex:0 0 84px;height:40px;text-align:center;text-transform:uppercase;font-weight:700;letter-spacing:1px}.fx-pick [hidden]{display:none}
+.fx-rate{margin:0;font-size:15px;font-weight:750;color:var(--brand);letter-spacing:-.2px}
+.fx-conv{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px}.fx-conv label{display:grid;gap:4px;font-size:11px;font-weight:650;color:var(--quiet);min-width:0}.fx-conv input{height:44px;font-size:18px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.fx-eq{font-size:18px;color:var(--quiet);padding-bottom:12px}
+.fx-table{width:100%;border-collapse:collapse;font-size:14px}.fx-table td{padding:9px 4px;border-top:1px solid var(--line)}.fx-table tr:first-child td{border-top:0}.fx-table td:first-child{color:var(--quiet);font-weight:600;white-space:nowrap}.fx-table .fx-arrow{color:#b7c0c9;width:24px;text-align:center}.fx-table td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.fx-table b{font-weight:800;color:var(--ink);font-size:15px}
+.fx-actions{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding-top:6px;border-top:1px solid var(--line)}.fx-actions .text{margin:0}
