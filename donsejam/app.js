@@ -76,6 +76,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   window.categoryEmoji=categoryEmoji;
   const icon=(category,kind)=>`<span class="row-icon" aria-hidden="true">${esc(categoryEmoji(category,kind))}</span>`;
   const autoTag=r=>r.auto?' <em class="auto-tag" title="고정 항목에서 자동 추가됨">자동</em>':'';
+  // 제외 (v16): shared helpers from extras.js — rows with exclude:true render muted + tagged and are dropped from every total via counted().
+  const {isExcluded,counted,EXCLUDE_KEY:EXCL,EXCLUDE_LABEL,EXCLUDE_EMOJI,excludeSeg}=window.extras.excluded;
+  const exclTag=r=>isExcluded(r)?` <em class="attr-tag excl-tag" title="합계에서 제외">${EXCLUDE_LABEL}</em>`:'';
   // Category filter strip: one compact row of chips ('🛒 마트 125,000', no count) that scrolls horizontally on phones and wraps
   // at ≥600px; state per list key survives re-renders; categories come from the records themselves. opts.by groups by something
   // other than category (travel payer); opts.pills renders the payer pill row; opts.budgets (Map category → amount for the viewed
@@ -83,22 +86,29 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const filters = {};
   function chips(key,rows,opts={}){
     const by=opts.by||(r=>r.category||'기타');
+    // opts.excluded (fn): 제외 rows never feed a group sum or '전체'; they get one trailing 🚫 제외 chip (only when present) that filters to them.
+    const exFn=typeof opts.excluded==='function'?opts.excluded:null;
+    const cnt=exFn?rows.filter(r=>!exFn(r)):rows, excl=exFn?rows.filter(r=>exFn(r)):[];
     const groups=new Map();
-    for(const r of rows){const c=by(r);const g=groups.get(c)||{n:0,sum:0};g.n++;g.sum+=Number(r.amount)||0;groups.set(c,g);}
+    for(const r of cnt){const c=by(r);const g=groups.get(c)||{n:0,sum:0};g.n++;g.sum+=Number(r.amount)||0;groups.set(c,g);}
     // opts.ensure: keys that get a chip even without rows (every member of a shared trip shows up in 사용자별, at 0원).
     for(const c of opts.ensure||[])if(c&&!groups.has(c))groups.set(c,{n:0,sum:0});
-    const active=new Set([...(filters[key]||[])].filter(c=>groups.has(c)));
+    const active=new Set([...(filters[key]||[])].filter(c=>groups.has(c)||(c===EXCL&&excl.length)));
     filters[key]=active;
-    const out=active.size?rows.filter(r=>active.has(by(r))):rows;
+    const exOn=active.has(EXCL);
+    // No filter → every row (excluded ones muted); a category → counted rows of it; 제외 → the excluded rows only. Payer pills keep a payer's
+    // excluded rows in the list (the category strip below handles them).
+    const out=exOn?excl:active.size?(opts.pills?rows:cnt).filter(r=>active.has(by(r))):rows;
     if(!rows.length)return {html:'',summary:'',bar:'',rows:out,active};
     const kind=rows[0]?.kind==='income'?'income':'expense';
     const cats=[...groups].sort((a,b)=>b[1].sum-a[1].sum);
-    const summary=active.size?`<div class="list-sum"><small>${[...active].map(esc).join(' · ')} · ${out.length}건</small><strong>${money(sum(out))}</strong></div>`:'';
+    const labelOfKey=c=>c===EXCL?EXCLUDE_LABEL:c;
+    const summary=active.size?`<div class="list-sum"><small>${[...active].map(labelOfKey).map(esc).join(' · ')} · ${out.length}건</small><strong>${money(sum(out))}</strong></div>`:'';
     let bar;
     if(opts.pills){
       // 사용자별 chips: one per payer — name · amount · share of the trip total; tapping toggles the filter (no 전체 pill).
       const labelOf=typeof opts.labelOf==='function'?opts.labelOf:(c=>c);
-      const all=sum(rows), share=g=>all?Math.round(100*g.sum/all)+'%':'0%';
+      const all=sum(cnt), share=g=>all?Math.round(100*g.sum/all)+'%':'0%';
       const pill=(c,label,g,on)=>`<button type="button" class="pchip" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"><span>${label}</span><small>${money(g.sum)} · ${share(g)}</small></button>`;
       bar=`<div class="pchips" role="group" aria-label="${esc(opts.label||'필터')}">${opts.label?`<small class="pchips-label">${esc(opts.label)}</small>`:''}${cats.map(([c,g])=>pill(c,esc(labelOf(c)),g,active.has(c))).join('')}</div>`;
     } else {
@@ -106,8 +116,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       const over=(c,g)=>!!c&&!!budgets&&budgets.has(c)&&g.sum>budgets.get(c);
       // opts.emojiOf overrides the category emoji (전체 purpose chips use the purpose emoji instead of the keyword table).
       const emojiOf=typeof opts.emojiOf==='function'?opts.emojiOf:(c=>categoryEmoji(c,kind));
-      const card=(c,label,g,on)=>`<button type="button" class="fcard${over(c,g)?' over':''}" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"${over(c,g)?' title="예산 초과"':''}><i class="cemoji" aria-hidden="true">${esc(c?emojiOf(c):'∑')}</i><span class="fc-name">${label}</span><strong class="fc-sum">${money(g.sum)}</strong></button>`;
-      bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:rows.length,sum:sum(rows)},!active.size)}${cats.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}</div>`;
+      const card=(c,label,g,on,cls='')=>`<button type="button" class="fcard${over(c,g)?' over':''}${cls}" data-ledger="filter" data-key="${esc(key)}" data-value="${esc(c)}" aria-pressed="${on}"${over(c,g)?' title="예산 초과"':''}><i class="cemoji" aria-hidden="true">${esc(c===EXCL?EXCLUDE_EMOJI:c?emojiOf(c):'∑')}</i><span class="fc-name">${label}</span><strong class="fc-sum">${money(g.sum)}</strong></button>`;
+      bar=`<div class="fcards" role="group" aria-label="카테고리 필터">${card('','전체',{n:cnt.length,sum:sum(cnt)},!active.size)}${cats.map(([c,g])=>card(c,esc(c),g,active.has(c))).join('')}${excl.length?card(EXCL,EXCLUDE_LABEL,{n:excl.length,sum:sum(excl)},exOn,' excl'):''}</div>`;
     }
     return {html:summary+bar,summary,bar,rows:out,active};
   }
@@ -268,7 +278,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // One-line transaction row: [emoji] [label] [category pill] … [amount]. The row is a div (role=button) so the pill can be its own
   // button (inline category edit) without nesting buttons; `tag` is extra inline markup (travel payer).
   const pill=(r,text)=>`<button type="button" class="cat-pill" data-ledger="cat-edit" data-value="${esc(r.id)}" title="카테고리 바꾸기" aria-label="카테고리 ${esc(text)} (눌러서 바꾸기)">${esc(text)}</button>`;
-  function txn(r,kind=r.kind,tag=''){return `<div class="txn" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}">${icon(r.category,kind)}<span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${tag}</span>${pill(r,r.category||'기타')}<strong>${money(r.amount)}</strong></div>`;}
+  function txn(r,kind=r.kind,tag=''){return `<div class="txn${isExcluded(r)?' excluded':''}" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}">${icon(r.category,kind)}<span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${exclTag(r)}${tag}</span>${pill(r,r.category||'기타')}<strong>${money(r.amount)}</strong></div>`;}
   const DOW='일월화수목금토';
   function dayHead(date){const d=String(date||'');const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d);if(!m)return d||'날짜 없음';const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[dt.getDay()]})`;}
   // Rows grouped under slim date headers (newest day first), so the per-row date line can go.
@@ -387,7 +397,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const pre=r.category||(active&&active.size===1?[...active][0]:q.category||'');
     edit={kind,id:isNew?null:r.id,original:isNew?{}:r,modal:true};
     const date=r.date||q.date, flow=kind==='expense'&&!isNew?flowSeg(r.flow==='fixed'?'fixed':'variable'):'';
-    dialog(names[kind]+(isNew?' 추가':' 수정'),`<form id="ledger-entry" class="entry" data-kind="${kind}">${isNew?tplChips(kind):''}<div class="entry-row"><input name="label" type="text" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(r.label||'')}" enterkeyhint="next"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(r.amount??'')}" enterkeyhint="done"></div><div class="entry-row sub"><input name="date" type="date" required aria-label="날짜" value="${esc(date)}">${flow}</div>${catChips(kind,pre)}<p class="error" role="alert"></p><div class="entry-actions">${isNew?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
+    // 제외 (expense only): 합계 포함 | 제외 pill row under the date — excluded rows stay listed but leave every total.
+    const excl=kind==='expense'?`<div class="entry-row sub excl-row">${excludeSeg(isExcluded(r),esc)}</div>`:'';
+    dialog(names[kind]+(isNew?' 추가':' 수정'),`<form id="ledger-entry" class="entry" data-kind="${kind}">${isNew?tplChips(kind):''}<div class="entry-row"><input name="label" type="text" required maxlength="100" placeholder="내역" aria-label="내역 이름" value="${esc(r.label||'')}" enterkeyhint="next"><input name="amount" type="number" required min="1" step="any" max="9007199254740991" inputmode="numeric" placeholder="금액" aria-label="금액 (원)" value="${esc(r.amount??'')}" enterkeyhint="done"></div><div class="entry-row sub"><input name="date" type="date" required aria-label="날짜" value="${esc(date)}">${flow}</div>${excl}${catChips(kind,pre)}<p class="error" role="alert"></p><div class="entry-actions">${isNew?'<button type="submit" name="continue" value="1" class="text small">저장 후 계속</button>':btn('delete','삭제','danger',r.id)}<button class="primary">저장</button></div></form>`);
     sheet.classList.add('tall');$('#ledger-entry [name=label]')?.focus();
   }
   // Template chip tap → fill label/amount/category in the open sheet (no re-render; editable before save).
@@ -439,7 +451,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   // budget = thin track + 예산 없음 tag + coral fill. Sort: spent/budget ratio desc (no-budget spend first). Totals line above, 예산 조정 → sheet.
   function budgetChart(){
     const budgets=new Map(); for(const r of records.filter(r=>r.kind==='budget'&&r.month===month))budgets.set(r.category,(budgets.get(r.category)||0)+(Number(r.amount)||0));
-    const spent=new Map(); for(const r of monthly('expense').filter(r=>r.flow!=='fixed')){const c=r.category||'기타';spent.set(c,(spent.get(c)||0)+(Number(r.amount)||0));}
+    const spent=new Map(); for(const r of counted(monthly('expense')).filter(r=>r.flow!=='fixed')){const c=r.category||'기타';spent.set(c,(spent.get(c)||0)+(Number(r.amount)||0));}
     const cats=[...new Set([...budgets.keys(),...spent.keys()])].map(c=>({c,b:budgets.get(c)||0,s:spent.get(c)||0,has:budgets.has(c)&&budgets.get(c)>0})).filter(x=>x.has||x.s>0)
       .map(x=>({...x,ratio:x.has?x.s/x.b:(x.s>0?Infinity:0),over:x.has?x.s>x.b:x.s>0}));
     const tools=btn('budgets','예산 조정','text');
@@ -453,28 +465,57 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     return panel('예산 대비 지출',foot+`<div class="bullets">${rowsHtml}</div>`,tools);
   }
   function home(){const exp=monthly('expense'),inc=monthly('income'),varExp=exp.filter(r=>r.flow!=='fixed'),fixedExp=exp.filter(r=>r.flow==='fixed');
-    const M=window.extras?.metrics, m=typeof M==='function'?M(records,month,uid):{income:sum(inc),totalExpense:sum(exp)};
+    // 제외 rows stay in the lists but leave every amount: hero, 변동/고정 metrics, budget strip, chips (via opts.excluded) and the fixed summary.
+    const expC=counted(exp), varC=counted(varExp), fixedC=counted(fixedExp);
+    const M=window.extras?.metrics, m=typeof M==='function'?M(records,month,uid):{income:sum(inc),totalExpense:sum(expC)};
     const tabs=`<div class="segments" aria-label="가계부 보기">${['expense','income','analysis'].map(k=>`<button type="button" data-ledger="tab" data-value="${k}" aria-pressed="${tab===k}">${names[k]}</button>`).join('')}</div>`;
     const metric=(label,value)=>`<div><small>${label}</small><strong>${money(value)}</strong></div>`;
-    const hero=`<section class="balance">${SPACE}<h2>${{expense:'이번 달 지출',income:'이번 달 수입',analysis:'수입 − 지출 잔액'}[tab]}</h2><div class="total">${money(tab==='expense'?sum(exp):tab==='income'?sum(inc):m.income-m.totalExpense)}</div><div class="metrics">${tab==='expense'?metric('변동 지출',sum(varExp))+metric('고정 지출',sum(fixedExp)):tab==='income'?metric(`${month.slice(0,4)}년 총수입`,sum(records.filter(r=>r.kind==='income'&&String(r.date).startsWith(month.slice(0,4)+'-'))))+`<div><small>이달 입금</small><strong>${inc.length}건</strong></div>`:metric('총수입',m.income)+metric('총지출',m.totalExpense)}</div></section>`;
+    const hero=`<section class="balance">${SPACE}<h2>${{expense:'이번 달 지출',income:'이번 달 수입',analysis:'수입 − 지출 잔액'}[tab]}</h2><div class="total">${money(tab==='expense'?sum(expC):tab==='income'?sum(inc):m.income-m.totalExpense)}</div><div class="metrics">${tab==='expense'?metric('변동 지출',sum(varC))+metric('고정 지출',sum(fixedC)):tab==='income'?metric(`${month.slice(0,4)}년 총수입`,sum(records.filter(r=>r.kind==='income'&&String(r.date).startsWith(month.slice(0,4)+'-'))))+`<div><small>이달 입금</small><strong>${inc.length}건</strong></div>`:metric('총수입',m.income)+metric('총지출',m.totalExpense)}</div></section>`;
     const head=`<div class="headline"><div><h1>나의 가계부</h1></div><input aria-label="조회 월" class="month" type="month" value="${month}" id="ledger-month"></div>${tabs}${hero}`;
     if(tab==='analysis')return head+analysis();
     const kind=tab==='income'?'income':'expense';
     const budgetMap=kind==='expense'?new Map(records.filter(r=>r.kind==='budget'&&r.month===month).map(r=>[r.category,Number(r.amount)||0])):null;
-    const filtered=chips('home:'+kind,kind==='income'?inc:varExp,budgetMap?{budgets:budgetMap}:{});
+    const filtered=chips('home:'+kind,kind==='income'?inc:varExp,budgetMap?{budgets:budgetMap,excluded:isExcluded}:{});
+    const catActive=new Set([...filtered.active].filter(c=>c!==EXCL));
     const tools=(kind==='expense'?btn('budgets','예산 설정','text'):'')+`<button type="button" class="tadd" data-ledger="new" data-value="${kind}" aria-label="${names[kind]} 추가">＋</button>`;
     // Fixed rows come from the 고정지출 항목 list (설정); the section links there instead of offering a refill.
     const manage=`<p class="fixed-manage">${btn('page','고정지출 항목 관리 ›','text','settings')}</p>`;
-    const fixedHtml=fixedExp.length||records.some(r=>r.kind==='fixedItem')?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedExp))}</span></summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}${manage}</details>`:'';
-    const body=filtered.summary+(kind==='expense'?budgetHead(varExp,filtered.active):'')+filtered.bar+rows(filtered.rows)+fixedHtml;
+    const fixedHtml=fixedExp.length||records.some(r=>r.kind==='fixedItem')?`<details class="more fixed"><summary><span>고정지출 ${fixedExp.length}건 · ${money(sum(fixedC))}</span></summary>${fixedExp.length?rows(fixedExp):empty('이달 고정지출이 없어요.')}${manage}</details>`:'';
+    // v16: the rows (and the fixed section) sit in `.list-scroll`, an inner scroller sized by fitLists() so the hero/chips/budget strip stay put.
+    const body=filtered.summary+(kind==='expense'?budgetHead(varC,catActive):'')+filtered.bar+`<div class="list-scroll">${rows(filtered.rows)}${fixedHtml}</div>`;
     return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
   }
+  // v16 inner-scrolling lists: `.list-scroll` (home 지출 내역 rows, 테마 예산 비용 내역 rows) gets an explicit height so the scroll area ends
+  // just above the bottom dock and the summary card above stays put. Measured in document coordinates (scrollY added back), so the result
+  // does not depend on how far the page is scrolled; min 240px. Re-run after every render() and on resize / orientation change.
+  let lastPage='';
+  const LIST_MIN=240, LIST_GAP=8;
+  function fitLists(){
+    const lists=app.querySelectorAll('.list-scroll'); if(!lists.length){document.body.classList.remove('list-fit');return;}
+    const dockRect=dock.hidden?null:dock.getBoundingClientRect();
+    const dockSpace=dockRect&&dockRect.height?window.innerHeight-dockRect.top:0;
+    let clamped=false;
+    for(const el of lists){
+      const top=el.getBoundingClientRect().top+window.scrollY;
+      const pad=parseFloat(getComputedStyle(el.closest('.panel')||el).paddingBottom)||0;
+      const h=Math.floor(window.innerHeight-top-dockSpace-pad-LIST_GAP);
+      if(h<LIST_MIN)clamped=true;
+      // max-height (not height): a short list keeps its natural height instead of leaving a blank strip above the dock.
+      el.style.maxHeight=Math.max(LIST_MIN,h)+'px';
+    }
+    // When the list fits, main's dock clearance shrinks so the page itself has nothing left to scroll; clamped lists keep the normal padding.
+    document.body.classList.toggle('list-fit',!clamped);
+  }
+  window.addEventListener('resize',fitLists);window.addEventListener('orientationchange',fitLists);
   function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}const nr=navRight();dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page',`<span>${NAV_RIGHT[nr].glyph}</span>${NAV_RIGHT[nr].label}`,(page===nr?'active':'')+' nav-right',nr);
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
     const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,navRight:nr,navRightOptions:NAV_RIGHT_LABELS,bulk};
     const ex=typeof window.extras==='function'?window.extras:null;
+    // Inner list scrollers keep their position across re-renders (a row edit must not jump the list back to the top).
+    const keepScroll=lastPage===page?[...app.querySelectorAll('.list-scroll')].map(e=>e.scrollTop):[];lastPage=page;
     // 테마 예산 (travel) has no title row: the theme index is the first thing on the page.
     app.innerHTML=page==='home'?home():(page==='travel'?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    fitLists();[...app.querySelectorAll('.list-scroll')].forEach((e,i)=>{if(keepScroll[i])e.scrollTop=keepScroll[i];});
     goalSlot();
     if(page==='travel'){const t=currentTrip();if(t)loadMembers(t.id);}
     autofill().catch(e=>notify(e.message));
@@ -497,7 +538,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function budgetSheet(){
     removedBudgets=new Set();
     const budgets=records.filter(r=>r.kind==='budget'&&r.month===month);
-    const varRows=monthly('expense').filter(r=>r.flow!=='fixed'), spentOf=c=>sum(varRows.filter(r=>(r.category||'기타')===c));
+    const varRows=counted(monthly('expense')).filter(r=>r.flow!=='fixed'), spentOf=c=>sum(varRows.filter(r=>(r.category||'기타')===c));
     const cats=[...new Set([...budgets.map(r=>r.category),...records.filter(r=>r.kind==='expense'&&r.flow!=='fixed').map(r=>r.category)].filter(Boolean))];
     const [y,mo]=month.split('-').map(Number);
     const target=budgetTotalOf(month);
@@ -555,7 +596,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'invite-reset':{if(!confirm('기존 초대 링크를 무효화하고 새 링크를 만들까요? 이미 참여한 멤버는 그대로 남아요.'))return;await call(()=>db.revokeInvite(v));const {token}=await call(()=>db.createInvite(v));inviteDialog(v,token);notify('새 초대 링크를 만들었어요');return;}
     case 'member-remove':{const t=currentTrip();if(!t||t.shared)return;if(!confirm('이 멤버를 내보낼까요? 그 사람이 기록한 비용은 그대로 남아요.'))return;await call(()=>db.removeMember(t.id,v));await loadMembers(t.id,true);if((members.get(String(t.id))||[]).length<2)membersOpen=false;render();notify('멤버를 내보냈어요');return;}
     case 'leave':{if(!confirm('이 테마 예산에서 나갈까요? 내가 기록한 비용은 그대로 남아요.'))return;await call(()=>db.leaveTrip(v));members.delete(String(v));tripId='';membersOpen=false;await refresh();render();notify('테마 예산에서 나왔어요');return;}
-    case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(set.has(v))set.delete(v);else set.add(v);return render();}
+    case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(v===EXCL){const on=set.has(v);set.clear();if(!on)set.add(v);}else{set.delete(EXCL);if(set.has(v))set.delete(v);else set.add(v);}return render();}
 
     case 'goal-edit':return goalEdit();
     case 'cat-edit':if(r&&el)catEdit(r,el);return;
@@ -680,6 +721,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       if(cont){const keep={tripId:payload.tripId,category:payload.category,timing:payload.timing,method:payload.method,payer:payload.payer,month:payload.month};editor(kind,keep);notify('저장했어요. 이어서 기록해요.');}else{sheet.close();notify('저장했어요.');} await p;}
     else if(edit.modal){const {kind,id,original}=edit;const category=resolveCat(fields);const payload={...original,date:fields.date,label:String(fields.label||'').trim(),category,amount:Number(fields.amount),kind};delete payload.id;delete payload.auto;
       if(kind==='expense')payload.flow=fields.flow==='fixed'?'fixed':(original.flow==='fixed'&&!fields.flow?'fixed':'variable');
+      if(fields.exclude==='exclude')payload.exclude=true;else delete payload.exclude;
       if(!payload.label||!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date)))throw Error('내역과 날짜를 입력해 주세요.');if(!category)throw Error('카테고리를 골라 주세요.');if(!Number.isSafeInteger(payload.amount)||payload.amount<1)throw Error('금액을 확인해 주세요.');
       const q=quickState(kind);q.category=category;q.date=payload.date;const cont=id==null&&e.submitter?.name==='continue';
       const p=save(payload,id);

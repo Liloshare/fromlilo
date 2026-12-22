@@ -31,8 +31,8 @@ export function computedIds(sheets = []) {
 }
 export const ASSET_CATS = ['현금', '저축', '연금', '투자'];
 // Raw tab columns (must match TABS in sheets.js) → '탭'!$X:$X ranges (rng always quotes the tab title — '테마 예산' has a space).
-const RAW = { 지출: { date: 'A', flow: 'B', cat: 'C', amt: 'E' }, 수입: { date: 'A', amt: 'D' }, 예산: { month: 'A', cat: 'B', amt: 'C' },
-  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', type: 'B', item: 'C', contrib: 'D', gain: 'E' }, [RAW_TRIPS]: { trip: 'A', purpose: 'B', date: 'C', item: 'D', cat: 'E', payer: 'F', amt: 'G', timing: 'H', method: 'I' }, 설정: { type: 'A', key: 'B', val: 'C' } };
+const RAW = { 지출: { date: 'A', flow: 'B', cat: 'C', amt: 'E', excl: 'G' }, 수입: { date: 'A', amt: 'D' }, 예산: { month: 'A', cat: 'B', amt: 'C' },
+  자산: { month: 'A', acct: 'B', cat: 'C', amt: 'D' }, '저축·투자': { month: 'A', type: 'B', item: 'C', contrib: 'D', gain: 'E' }, [RAW_TRIPS]: { trip: 'A', purpose: 'B', date: 'C', item: 'D', cat: 'E', payer: 'F', amt: 'G', timing: 'H', method: 'I', excl: 'M' }, 설정: { type: 'A', key: 'B', val: 'C' } };
 export const GAIN_HEADER = '이자·손익'; // must equal the 저축·투자 raw tab header (TABS in sheets.js) → column E
 export const BUDGET_ITEM = '예산 설정'; // the per-group budget marker row written to the 테마 예산 raw tab (sheets.js) — excluded from spend sums
 // Older exports wrote the marker as 공동 예산 / 여행 예산; sheets.js rewrites them on export, and every spend formula excludes all three.
@@ -41,6 +41,8 @@ export const BUDGET_ITEMS = [BUDGET_ITEM, ...LEGACY_BUDGET_ITEMS];
 export const rng = (tab, col) => `'${tab}'!$${RAW[tab][col]}:$${RAW[tab][col]}`;
 // SUMIFS criteria pairs that drop every budget marker row (current + legacy labels) from a spend sum.
 export const notBudget = tab => BUDGET_ITEMS.map(b => `,${rng(tab, 'item')},"<>${b}"`).join('');
+// SUMIFS/COUNTIFS criteria pair that drops 제외 rows (trailing 제외 column = 'Y') from every 지출 / 테마 예산 amount (v16).
+export const notExcluded = tab => `,${rng(tab, 'excl')},"<>Y"`;
 export const col = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26)); // 0-based → A, B, … AA
 const q = s => `"${String(s).replace(/"/g, '""')}"`;
 // Month key "YYYY-MM" from the year cell B2 and the month-number header cell in row `hdr` of column `c`.
@@ -97,9 +99,9 @@ export function summaryRows({ year }) {
   const flow = (label, f, style = AUTO, total = TOT) => [T(label, LBL), ...MONTHS.map((_, i) => F(f(col(i + 1), i + 5), style)), F(`SUM(B${rows.length + 1}:M${rows.length + 1})`, total), F(avg('B', 'M', rows.length + 1), total)];
   const push = r => rows.push(r);
   push(flow('수입', c => `SUMIFS(${rng('수입', 'amt')},${rng('수입', 'date')},${monthKey(c, H)}&"*")`));
-  push(flow('고정지출', c => `SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(c, H)}&"*",${rng('지출', 'flow')},"고정")`));
-  push(flow('변동지출', c => `SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(c, H)}&"*",${rng('지출', 'flow')},"변동")`));
-  push(flow('테마 예산 지출', c => `SUMIFS(${rng(RAW_TRIPS, 'amt')},${rng(RAW_TRIPS, 'date')},${monthKey(c, H)}&"*"${notBudget(RAW_TRIPS)},${rng(RAW_TRIPS, 'payer')},"나")`));
+  push(flow('고정지출', c => `SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(c, H)}&"*",${rng('지출', 'flow')},"고정"${notExcluded('지출')})`));
+  push(flow('변동지출', c => `SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(c, H)}&"*",${rng('지출', 'flow')},"변동"${notExcluded('지출')})`));
+  push(flow('테마 예산 지출', c => `SUMIFS(${rng(RAW_TRIPS, 'amt')},${rng(RAW_TRIPS, 'date')},${monthKey(c, H)}&"*"${notBudget(RAW_TRIPS)},${rng(RAW_TRIPS, 'payer')},"나"${notExcluded(RAW_TRIPS)})`));
   push(flow('총지출', c => `${c}6+${c}7+${c}8`, TOT));
   push(flow('저축·투자', c => `SUMIFS(${rng('저축·투자', 'contrib')},${rng('저축·투자', 'month')},${monthKey(c, H)})`));
   push(flow('순현금흐름', c => `${c}5-${c}9-${c}10`, TOT));
@@ -141,7 +143,7 @@ export function variableRows({ records, month }) {
   rows[3] = [T('카테고리', HDR), ...monthHeader(), T('연간합계', HDR), T('월평균', HDR), T('비중', HDR), T('월예산(조회 월)', HDR)];
   cats.forEach((cat, k) => {
     const r = first + k;
-    rows.push([T(cat, LBL), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(col(i + 1), H)}&"*",${rng('지출', 'flow')},"변동",${rng('지출', 'cat')},$A${r})`, AUTO)),
+    rows.push([T(cat, LBL), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(col(i + 1), H)}&"*",${rng('지출', 'flow')},"변동",${rng('지출', 'cat')},$A${r}${notExcluded('지출')})`, AUTO)),
       F(`SUM(B${r}:M${r})`, TOT), F(avg('B', 'M', r), AUTO), F(`IF(N$${totalRow}=0,"",N${r}/N$${totalRow})`, PCT),
       F(`SUMIFS(${rng('예산', 'amt')},${rng('예산', 'month')},$B$2&"-"&TEXT($B$3,"00"),${rng('예산', 'cat')},$A${r})`, AUTO)]);
   });
@@ -159,7 +161,7 @@ export function variableRows({ records, month }) {
   const hTitle = rows.length + 1, hHead = hTitle + 1, hFirst = hHead + 1;
   rows.push([T('일별 변동지출 히트맵', TITLE)]);
   rows.push([T('일', HDR), ...monthHeader()]);
-  for (let d = 1; d <= 31; d++) rows.push([N(d, { fmt: 'day', bold: true }), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(col(i + 1), hHead)}&"-"&TEXT($A${hFirst + d - 1},"00"),${rng('지출', 'flow')},"변동")`, { fmt: 'money' }))]);
+  for (let d = 1; d <= 31; d++) rows.push([N(d, { fmt: 'day', bold: true }), ...MONTHS.map((_, i) => F(`SUMIFS(${rng('지출', 'amt')},${rng('지출', 'date')},${monthKey(col(i + 1), hHead)}&"-"&TEXT($A${hFirst + d - 1},"00"),${rng('지출', 'flow')},"변동"${notExcluded('지출')})`, { fmt: 'money' }))]);
   return { rows, cats, first, totalRow, bHead, bFirst, bTotal, hHead, hFirst };
 }
 function variableRequests(id, ctx) {
@@ -260,7 +262,7 @@ export function tripCategories(records) {
 export const TRIP_HEADER = ['이름', '목적', '시작일', '종료일', '박수', '예산', '총 지출', '내 지출', '건수', '사전', '현장', '현금', '카드'];
 export function tripRows({ records }) {
   const trips = tripList(records), cats = tripCategories(records), first = 5, totalRow = first + Math.max(trips.length, 1), rows = [], TR = RAW_TRIPS;
-  const spend = (extra = '') => `SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r}${notBudget(TR)}${extra})`;
+  const spend = (extra = '') => `SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r}${notBudget(TR)}${notExcluded(TR)}${extra})`;
   // 예산 = the marker row of the group; legacy labels still count so a sheet that was not re-exported keeps its budgets.
   const budget = BUDGET_ITEMS.map(b => `SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$A{r},${rng(TR, 'item')},"${b}")`).join('+');
   rows[0] = [T('테마 예산 요약', TITLE), E, T('테마 예산 탭의 비용 행을 테마별로 모은 표예요 (예산 설정 행은 지출에서 제외)')];
@@ -269,7 +271,7 @@ export function tripRows({ records }) {
   (trips.length ? trips : [['(테마 예산 없음)', '', '', '', '']]).forEach(([label, date, endDate, nights, purpose], k) => {
     const r = first + k, at = s => s.replaceAll('{r}', r);
     rows.push([T(label, LBL), T(purpose), T(date), T(endDate), nights === '' ? T('') : N(nights), F(at(budget), AUTO), F(at(spend()), AUTO),
-      F(at(`${spend(`,${rng(TR, 'payer')},"나"`)}+${spend(`,${rng(TR, 'payer')},""`)}`), AUTO), F(at(`COUNTIFS(${rng(TR, 'trip')},$A{r}${notBudget(TR)})`), { bg: COLORS.auto }),
+      F(at(`${spend(`,${rng(TR, 'payer')},"나"`)}+${spend(`,${rng(TR, 'payer')},""`)}`), AUTO), F(at(`COUNTIFS(${rng(TR, 'trip')},$A{r}${notBudget(TR)}${notExcluded(TR)})`), { bg: COLORS.auto }),
       F(at(spend(`,${rng(TR, 'timing')},"사전"`)), AUTO), F(at(spend(`,${rng(TR, 'timing')},"현장"`)), AUTO), F(at(spend(`,${rng(TR, 'method')},"현금"`)), AUTO), F(at(spend(`,${rng(TR, 'method')},"카드"`)), AUTO)]);
   });
   // 합계: A label · B–D blank · E 박수 · F–H money · I count · J–M money.
@@ -281,7 +283,7 @@ export function tripRows({ records }) {
   rows.push(['카테고리', '금액', '비중'].map(h => T(h, HDR)));
   cats.forEach((cat, k) => {
     const r = bFirst + k;
-    rows.push([T(cat, LBL), F(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$B$${bSel},${rng(TR, 'cat')},$A${r}${notBudget(TR)})`, AUTO), F(`IF(B$${bTotal}=0,"",B${r}/B$${bTotal})`, PCT)]);
+    rows.push([T(cat, LBL), F(`SUMIFS(${rng(TR, 'amt')},${rng(TR, 'trip')},$B$${bSel},${rng(TR, 'cat')},$A${r}${notBudget(TR)}${notExcluded(TR)})`, AUTO), F(`IF(B$${bTotal}=0,"",B${r}/B$${bTotal})`, PCT)]);
   });
   rows.push([T('합계', { ...LBL, bg: COLORS.total }), F(`SUM(B${bFirst}:B${bTotal - 1})`, TOT), F(`IF(B${bTotal}=0,"",1)`, TOTP)]);
   return { rows, trips, cats, first, totalRow, bSel, bHead, bFirst, bTotal };

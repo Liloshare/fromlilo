@@ -20,8 +20,9 @@ const of = (records, kind) => records.filter(r => r.kind === kind);
 
 // One tab per workbook sheet: header row (frozen) + rows sorted by date/month. Amounts stay numeric.
 export const TABS = [
-  { title: '지출', kinds: ['expense'], header: ['날짜', '구분', '카테고리', '내용', '금액', 'ID'],
-    rows: R => of(R, 'expense').sort(cmp('date', 'category', 'label')).map(r => [str(r.date), r.flow === 'fixed' ? '고정' : '변동', str(r.category), str(r.label), num(r.amount), str(r.id)]) },
+  { title: '지출', kinds: ['expense'], header: ['날짜', '구분', '카테고리', '내용', '금액', 'ID', '제외'],
+    // 제외 (G) = 'Y' for rows excluded from totals (v16); appended last so A–F refs stay valid. Every SUMIFS over 지출 adds `,G:G,"<>Y"`.
+    rows: R => of(R, 'expense').sort(cmp('date', 'category', 'label')).map(r => [str(r.date), r.flow === 'fixed' ? '고정' : '변동', str(r.category), str(r.label), num(r.amount), str(r.id), r.exclude === true ? 'Y' : '']) },
   { title: '수입', kinds: ['income'], header: ['날짜', '카테고리', '내용', '금액', 'ID'],
     rows: R => of(R, 'income').sort(cmp('date', 'category', 'label')).map(r => [str(r.date), str(r.category), str(r.label), num(r.amount), str(r.id)]) },
   { title: '예산', kinds: ['budget'], header: ['월', '카테고리', '금액', 'ID'],
@@ -30,7 +31,7 @@ export const TABS = [
     rows: R => of(R, 'asset').sort(cmp('month', 'category', 'label')).map(r => [str(r.month), str(r.label), str(r.category), num(r.amount), str(r.id)]) },
   { title: '저축·투자', kinds: ['saving', 'investment'], header: ['월', '종류', '항목', '납입액', '이자·손익', 'ID'],
     rows: R => [...of(R, 'saving'), ...of(R, 'investment')].sort(cmp('month', 'kind', 'label')).map(r => [str(r.month), r.kind === 'saving' ? '저축' : '투자', str(r.label), num(r.contribution), num(r.gain), str(r.id)]) },
-  { title: RAW_TRIPS, kinds: ['trip', 'tripCost'], header: ['이름', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유', '일자'],
+  { title: RAW_TRIPS, kinds: ['trip', 'tripCost'], header: ['이름', '목적', '시작일', '항목', '카테고리', '지출자', '금액', '시점', '수단', 'ID', '공유', '일자', '제외'],
     rows: R => {
       // Shared groups (초대하기) export too; the 공유 column marks rows of a group someone else owns (Y) vs my own (N). 목적 = trip.purpose (legacy → 여행).
       // app.js hands records with payer already resolved to a display name ('나' for me), so uids never reach the sheet.
@@ -39,10 +40,10 @@ export const TABS = [
       const trips = of(R, 'trip').sort(cmp('date', 'label')), out = [], purpose = t => str(t.purpose).trim() || '여행';
       for (const t of trips) {
         const shared = t.shared ? 'Y' : 'N';
-        out.push([str(t.label), purpose(t), str(t.date), BUDGET_ITEM, '', '', num(t.budget), '', '', str(t.id), shared, '']);
-        // 일자 (L) = the cost's own date (v15); appended last so existing SUMIFS column refs (A–K) stay valid.
+        out.push([str(t.label), purpose(t), str(t.date), BUDGET_ITEM, '', '', num(t.budget), '', '', str(t.id), shared, '', '']);
+        // 일자 (L) = the cost's own date (v15); 제외 (M) = 'Y' when excluded from totals (v16). Both appended last so A–K SUMIFS refs stay valid.
         for (const c of of(R, 'tripCost').filter(c => str(c.tripId) === str(t.id)).sort(cmp('date', 'category', 'label')))
-          out.push([str(t.label), purpose(t), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared, str(c.date)]);
+          out.push([str(t.label), purpose(t), str(t.date), str(c.label), str(c.category), str(c.payer).trim() || '나', num(c.amount), c.timing === '사전' ? '사전' : '현장', c.method === '현금' ? '현금' : '카드', str(c.id), shared, str(c.date), c.exclude === true ? 'Y' : '']);
       }
       return out;
     } },
