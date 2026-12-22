@@ -124,6 +124,25 @@
     const range = nights === 0 ? shortDate(t.date) : `${shortDate(t.date)}–${shortDate(t.endDate)}`;
     return { nights, days, range, stay, label: `${range} · ${stay}` };
   };
+  // 여행 리포트 (v17) character tiers by daily spend (total ÷ days). ONE map: tier → title / playful lines / art. `artFor(tier)` is the single
+  // hook that returns the character markup — swap it for generated images later (`<img src=…>` keyed by tier.key) without touching the page.
+  const REPORT_SEEN_KEY = 'don:report-seen:';
+  const blob = (props, cls) => `<svg class="char ${cls}" viewBox="0 0 120 120" role="img" aria-hidden="true"><defs><linearGradient id="cg-${cls}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3df08a"/><stop offset=".7" stop-color="#22d3a0"/><stop offset="1" stop-color="#19c4a8"/></linearGradient></defs>`
+    + `<ellipse cx="60" cy="108" rx="34" ry="6" fill="#17C97F" opacity=".18"/><circle cx="60" cy="62" r="40" fill="url(#cg-${cls})"/>`
+    + `<circle cx="42" cy="66" r="6" fill="#ff9ab0" opacity=".55"/><circle cx="78" cy="66" r="6" fill="#ff9ab0" opacity=".55"/>`
+    + `<path d="M44 56q5-6 10 0" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M66 56q5-6 10 0" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round"/>`
+    + `<path d="M52 72q8 8 16 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>${props}</svg>`;
+  const REPORT_TIERS = [
+    {max: 200000, key: 'thrifty', title: '알뜰살뜰 여행', lines: ['지갑이 웃고 있어요. 다음 여행 적금은 이미 시작!', '아낀 만큼 추억은 두 배였길 바라요.'],
+      art: () => blob('<text x="88" y="104" font-size="30" text-anchor="middle">🐷</text><text x="24" y="30" font-size="16" text-anchor="middle">✨</text><text x="100" y="40" font-size="12" text-anchor="middle">💰</text>', 'thrifty')},
+    {max: 500000, key: 'moment', title: '한 번뿐인 순간 누리자 여행', lines: ['지금 아니면 언제! 순간을 제대로 누렸어요.', '추억에 투자한 만큼 오래 남을 거예요.'],
+      art: () => blob('<text x="20" y="34" font-size="22" text-anchor="middle">✨</text><text x="100" y="30" font-size="22" text-anchor="middle">🎉</text><text x="92" y="106" font-size="26" text-anchor="middle">🍹</text>', 'moment')},
+    {max: Infinity, key: 'moneygun', title: '머니건 들고 돈 뿌리는 여행', lines: ['머니건 장전 완료! 돈이 비처럼 내렸어요.', '통장이 흔들렸지만 추억은 확실하네요.'],
+      art: () => blob('<text x="94" y="92" font-size="30" text-anchor="middle">🔫</text><text x="22" y="28" font-size="20" text-anchor="middle">💸</text><text x="60" y="18" font-size="16" text-anchor="middle">💸</text><text x="104" y="48" font-size="18" text-anchor="middle">💸</text>', 'moneygun')},
+  ];
+  const tierOf = daily => REPORT_TIERS.find(t => daily <= t.max) || REPORT_TIERS[REPORT_TIERS.length - 1];
+  const artFor = tier => (tier && typeof tier.art === 'function') ? tier.art() : '';
+  const reportSeen = id => { try { return !!localStorage.getItem(REPORT_SEEN_KEY + id); } catch { return false; } };
   // Month metrics shared by the home 분석 tab and the 통계 page (single source of truth).
   // Approximation: tripCost has no own date, so travel spend is attributed to its trip's departure month.
   // Travel spend counts only what I paid (payer = me) — a shared trip's other members' rows are theirs.
@@ -273,7 +292,7 @@
       // Header line: ✈︎ name · date · 👥 N명 (shared only; tap = member popover). Tools: owner 수정 / 초대 / 삭제, member 나가기 — RLS enforces it.
       const ICON={edit:'<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>',invite:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M18 8v6M15 11h6"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',leave:'<path d="M10 4H5v16h5M14 8l5 4-5 4M19 12H9"/>'};
       const ibtn=(action,label,icon,value)=>`<button type="button" class="ibtn" data-ledger="${action}" data-value="${esc(value)}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
-      const tools=owner?ibtn('edit','테마 예산 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','테마 예산 삭제','del',current.id):ibtn('leave','나가기','leave',current.id);
+      const tools=btn('report','리포트 ›','text report-btn',current.id)+(owner?ibtn('edit','테마 예산 수정','edit',current.id)+ibtn('invite','초대하기','invite',current.id)+ibtn('delete','테마 예산 삭제','del',current.id):ibtn('leave','나가기','leave',current.id));
       const memBtn=shared?`<button type="button" class="mem-toggle" data-ledger="members-toggle" data-value="${esc(current.id)}" aria-expanded="${!!membersOpen}">👥 ${memb.length||'…'}명</button>`:'';
       // Header (v12, two lines): line 1 = name (wraps, never truncated) + right-aligned tools; line 2 (`.tt-sub`, small muted) = period
       // ('3.2–3.8 · 6박 7일', same day '3.2 · 당일', legacy plain date) · 👥 N명 — rendered only when there is a date or the group is shared.
@@ -310,6 +329,84 @@
       return strip+addForm
         +`<section class="panel trip">${head}${popover}${totals}${picked.bar}${payers.bar}</section>`
         +`<section class="panel trip-costs${bulk.size?' bulk-on':''}"><div class="panel-head"><h2>비용 내역 · ${costs.length}건</h2><div class="actions">${btn('fx','환율','text')}${add('tripCost','비용 추가')}</div></div>${listHead}<div class="list-scroll">${costs.length?bulkBar:''}${byDay(shown)}</div></section>`;
+    }
+    if (page==='report') {
+      // 여행 리포트 (v17): ← link → group strip (all groups, current pressed) → hero (tier character by daily spend) → 카테고리 donut → 가장 많이 쓴 날 →
+      // 다른 여행과 비교 → 사용자별 지출 → Top 3 · 사전/현장 · 현금/카드 · 예산 대비. Every amount goes through counted() (제외 rows never count).
+      // First visit per group (localStorage REPORT_SEEN_KEY + id) shows the greeting with the 그럼~! button (app.js 'report-go' sets the key).
+      const {allTrips,current}=resolveTrip(records,tripId,theme);
+      const back=`<div class="report-top">${btn('page','← 테마 예산','text back-btn','travel')}<span class="report-kicker">여행 리포트</span></div>`;
+      if(!current) return back+panel('여행 리포트',empty('리포트를 볼 테마 예산이 없어요.'));
+      const id=String(current.id), purpose=purposeOf(current), isTravel=purpose===PURPOSE_DEFAULT, noun=isTravel?'여행':purpose;
+      const rows=counted(of('tripCost').filter(c=>String(c.tripId)===id)), sum=total(rows), amt=r=>Number(r.amount)||0;
+      const isDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''));
+      const period=periodOf(current), dates=[...new Set(rows.map(r=>String(r.date||'')).filter(isDay))].sort();
+      const daysOf=t=>{const p=periodOf(t);if(p.days)return p.days;const ds=new Set(counted(of('tripCost').filter(c=>String(c.tripId)===String(t.id))).map(r=>String(r.date||'')).filter(isDay));return ds.size||1;};
+      const days=daysOf(current), daily=Math.round(sum/days), tier=tierOf(daily);
+      const hash=s=>[...String(s)].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,7);
+      const art=`<div class="report-art" data-tier="${tier.key}">${artFor(tier)}</div>`;
+      if(!reportSeen(id)) return back+`<section class="panel report-greet" data-trip="${esc(id)}">${art}<h2 class="greet-title">${isTravel?'여행 잘 다녀오셨나요?':'잘 즐기셨나요?'}</h2><p class="greet-sub">${esc(current.label)}의 지출을 리포트로 정리했어요.</p><button type="button" class="primary" data-ledger="report-go" data-value="${esc(id)}">그럼~!</button></section>`;
+      // Group strip: every group (date desc), the reported one pressed.
+      const strip=`<div class="trip-strip report-strip"><div class="trip-tabs" role="tablist" aria-label="리포트 그룹 선택">${allTrips.map(t=>`<button type="button" class="ttab" role="tab" data-ledger="report-trip" data-value="${esc(t.id)}" aria-pressed="${String(t.id)===id}">${esc(t.label)}</button>`).join('')}</div></div>`;
+      const stay=period.stay||`${days}일`;
+      const hero=`<section class="panel report-hero tier-${tier.key}">${art}<div class="hero-text"><small class="hero-name">${esc(current.label)}</small><h2 class="tier-title">${esc(tier.title)}</h2><p class="tier-line">${esc(tier.lines[hash(id)%tier.lines.length])}</p><div class="meta-line">하루 평균 <b>${money(daily)}</b> · ${esc(stay)} · 총 <b>${money(sum)}</b></div></div></section>`;
+      const noData=msg=>empty(msg);
+      // (b) 카테고리별 지출 donut: top 6 + 기타, legend with % and amounts.
+      const CAT_COLORS=['#17C97F','#3ac8f2','#f5b942','#d94f4f','#8b7bf2','#f08ab4','#9aa7b4'];
+      const by=new Map();for(const r of rows){const c=r.category||'기타';by.set(c,(by.get(c)||0)+amt(r));}
+      const rankedCats=[...by].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko'));
+      let segs=rankedCats.slice(0,6);const restSum=rankedCats.slice(6).reduce((n,x)=>n+x[1],0);
+      if(restSum){const i=segs.findIndex(s=>s[0]==='기타');if(i>=0)segs[i]=['기타',segs[i][1]+restSum];else segs=[...segs,['기타',restSum]];}
+      const R=44,C=2*Math.PI*R;let off=0;
+      const donutSvg=`<svg class="donut-svg" viewBox="0 0 120 120" role="img" aria-label="카테고리별 지출 비율"><circle cx="60" cy="60" r="${R}" fill="none" stroke="#f1f4f7" stroke-width="18"/>${segs.map(([c,v],i)=>{const len=C*v/sum,s=`<circle class="seg" data-cat="${esc(c)}" cx="60" cy="60" r="${R}" fill="none" stroke="${c==='기타'&&restSum?CAT_COLORS[6]:CAT_COLORS[i%7]}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 60 60)"/>`;off+=len;return s;}).join('')}<text x="60" y="56" text-anchor="middle" class="donut-pct">${segs.length?percent(segs[0][1],sum):''}</text><text x="60" y="72" text-anchor="middle" class="donut-cat">${esc(segs[0]?.[0]||'')}</text></svg>`;
+      const legend=`<div class="donut-legend">${segs.map(([c,v],i)=>`<div class="lg-row"><i style="background:${c==='기타'&&restSum?CAT_COLORS[6]:CAT_COLORS[i%7]}"></i><span class="lg-name">${esc(emoji(c,'expense'))} ${esc(c)}</span><small>${percent(v,sum)}</small><strong>${money(v)}</strong></div>`).join('')}</div>`;
+      const donut=panel('카테고리별 지출',sum?`<div class="donut">${donutSvg}${legend}</div>`:noData('비용을 기록하면 카테고리별 비율을 볼 수 있어요.'));
+      // (c) 가장 많이 쓴 날: one bar per day across the period (dated rows outside it included), undated rows under 날짜 없음; the max day highlighted.
+      const DOW=['일','월','화','수','목','금','토'];
+      const dayLabel=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d);if(!m)return '날짜 없음';return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[new Date(Number(m[1]),Number(m[2])-1,Number(m[3])).getDay()]})`;};
+      const byDay=new Map();for(const r of rows){const d=isDay(r.date)?String(r.date):'';byDay.set(d,(byDay.get(d)||0)+amt(r));}
+      let keys=[];if(period.days&&period.days<=31){const a=dayOf(current.date);for(let i=0;i<period.days;i++){const dt=new Date(a+i*86400000);keys.push(dt.toISOString().slice(0,10));}}
+      keys=[...new Set([...keys,...dates])].sort();if(byDay.has(''))keys.push('');
+      const maxDay=Math.max(0,...keys.map(k=>byDay.get(k)||0)), maxKey=keys.find(k=>(byDay.get(k)||0)===maxDay&&maxDay>0);
+      const topItem=maxKey!=null?rows.filter(r=>(isDay(r.date)?String(r.date):'')===maxKey).sort((a,b)=>amt(b)-amt(a))[0]:null;
+      const dense=keys.length>10;
+      const dayBars=`<div class="daybars${dense?' dense':''}" role="img" aria-label="일별 지출">${keys.map(k=>{const v=byDay.get(k)||0,isMax=k===maxKey;const m=/^\d{4}-(\d{2})-(\d{2})$/.exec(k);const lab=m?`${Number(m[1])}.${Number(m[2])}`:'없음';return `<div class="daybar${isMax?' max':''}" title="${esc(dayLabel(k))} · ${money(v)}"><i style="height:${maxDay?Math.max(v?4:0,Math.round(100*v/maxDay)):0}%"></i><small${dense&&!isMax&&k!==keys[0]&&k!==keys[keys.length-1]?' class="hide"':''}>${lab}</small></div>`;}).join('')}</div>`;
+      const maxLine=maxKey!=null?`<div class="meta-line max-line"><b>${esc(dayLabel(maxKey))}</b> · <b>${money(maxDay)}</b>${topItem?` · 최고 항목 ${esc(emoji(topItem.category,'expense'))} ${esc(topItem.label||topItem.category)} ${money(amt(topItem))}`:''}</div>`:'';
+      const dayCard=panel('가장 많이 쓴 날',sum?maxLine+dayBars:noData('비용에 일자를 적으면 날짜별 지출을 볼 수 있어요.'));
+      // (d) 다른 여행과 비교: daily average of every group with the same purpose (current highlighted) + vs the average of the others.
+      const peers=allTrips.filter(t=>purposeOf(t)===purpose).map(t=>{const rs=counted(of('tripCost').filter(c=>String(c.tripId)===String(t.id)));const tot=total(rs);return {t,tot,daily:Math.round(tot/daysOf(t))};}).filter(p=>p.tot>0||String(p.t.id)===id);
+      const others=peers.filter(p=>String(p.t.id)!==id);
+      let cmpCard='';
+      if(others.length){const maxD=Math.max(1,...peers.map(p=>p.daily));const avg=others.reduce((n,p)=>n+p.daily,0)/others.length;const diff=avg?Math.round(100*(daily-avg)/avg):0;
+        const line=`<div class="meta-line cmp-line">${avg?(Math.abs(diff)<1?`내 다른 ${esc(noun)} 평균과 비슷하게 썼어요.`:`내 다른 ${esc(noun)} 평균보다 <b class="${diff>0?'neg':'pos'}">${Math.abs(diff)}% ${diff>0?'더':'덜'}</b> 썼어요.`):`다른 ${esc(noun)}에는 아직 비용이 없어요.`}</div>`;
+        const barsC=peers.sort((a,b)=>b.daily-a.daily).map(p=>`<div class="cmp-row${String(p.t.id)===id?' me':''}"><b>${esc(p.t.label)}</b><div class="cmp-bar"><i style="width:${Math.round(100*p.daily/maxD)}%"></i></div><strong>${money(p.daily)}</strong></div>`).join('');
+        cmpCard=panel('다른 여행과 비교 · 하루 평균',line+`<div class="cmp-rows">${barsC}</div>`);}
+      // (e) 사용자별 지출: per payer (nicknames; 나 = me) with share bars; shared groups get a settlement hint against the equal share.
+      const shared=sharedTrip(current,members), memb=members?.get(id)||[];
+      const memberIds=new Set(memb.map(m=>m.member).concat(me?[me]:[]));
+      const keyOf=r=>{const k=payerKey(r);return shared?(memberIds.has(k)?k:(r.shared?String(r.ownerId||''):me)):k;};
+      const isMe=k=>k===ME||(!!me&&k===me);
+      const byPayer=new Map();if(shared)for(const m of memb)byPayer.set(m.member,0);if(shared&&me)byPayer.set(me,byPayer.get(me)||0);
+      for(const r of rows){const k=keyOf(r);byPayer.set(k,(byPayer.get(k)||0)+amt(r));}
+      const payers=[...byPayer].sort((a,b)=>b[1]-a[1]);
+      const nameFor=k=>isMe(k)?'나':nameOf(k);
+      const payerRows=payers.map(([k,v])=>`<div class="payer-row${isMe(k)?' me':''}"><b>${esc(nameFor(k))}</b><div class="cmp-bar"><i style="width:${sum?Math.round(100*v/sum):0}%"></i></div><small>${percent(v,sum)}</small><strong>${money(v)}</strong></div>`).join('');
+      let settle='';
+      if(payers.length>1&&sum){const share=sum/payers.length;const over=payers.filter(p=>p[1]-share>=1),under=payers.filter(p=>share-p[1]>=1);
+        const part=(list,word)=>list.map(([k,v])=>`${esc(nameFor(k))} ${money(Math.round(Math.abs(v-share)))} ${word}`).join(', ');
+        settle=`<div class="meta-line settle">1인당 <b>${money(Math.round(share))}</b>${over.length||under.length?` · ${[part(over,'더 냈어요'),part(under,'덜 냈어요')].filter(Boolean).join(' · ')}`:' · 똑같이 나눠 냈어요'}</div>`;}
+      const payerCard=panel('사용자별 지출',sum?`<div class="payer-rows">${payerRows}</div>${settle}`:noData('비용을 기록하면 사용자별 지출을 볼 수 있어요.'));
+      // (f) extras: Top 3 items · 사전 vs 현장(당일) · 현금 vs 카드 · 예산 대비.
+      const top3=rows.slice().sort((a,b)=>amt(b)-amt(a)).slice(0,3);
+      const top3Html=top3.length?`<ol class="top3">${top3.map((r,i)=>`<li><i class="rank-no">${i+1}</i><span class="row-icon" aria-hidden="true">${esc(emoji(r.category,'expense'))}</span><span class="details"><b>${esc(r.label||r.category)}</b><small>${esc(r.category||'기타')}${isDay(r.date)?` · ${esc(shortDate(r.date))}`:''}</small></span><strong>${money(amt(r))}</strong></li>`).join('')}</ol>`:noData('비용을 기록하면 큰 지출 순위를 볼 수 있어요.');
+      const pct=(a,b)=>a+b?Math.round(100*a/(a+b)):0;
+      const ratio2=(aLabel,bLabel,A,B,cls)=>`<div class="ratio-head ${cls}"><span><i class="dot ra"></i>${aLabel} <b>${pct(A,B)}%</b> <small>${money(A)}</small></span><span><i class="dot rb"></i>${bLabel} <b>${100-pct(A,B)}%</b> <small>${money(B)}</small></span></div><div class="ratio ${cls}" role="img" aria-label="${aLabel} ${pct(A,B)}% · ${bLabel} ${100-pct(A,B)}%"><i class="ra" style="width:${pct(A,B)}%"></i><i class="rb" style="width:${100-pct(A,B)}%"></i></div>`;
+      const pre=total(rows.filter(r=>timingOf(r)===TIMING[0])), cash=total(rows.filter(r=>methodOf(r)===METHOD[0])), onsite=isTravel?TIMING[1]:'당일';
+      const ratios=sum?`<div class="ratio-pair"><div><h3 class="sub">${TIMING[0]} vs ${onsite}</h3>${ratio2(TIMING[0],onsite,pre,sum-pre,'r-timing')}</div><div><h3 class="sub">현금 vs 카드</h3>${ratio2(METHOD[0],METHOD[1],cash,sum-cash,'r-method')}</div></div>`:'';
+      const budget=Number(current.budget)||0, used=budget>0?Math.round(100*sum/budget):0;
+      const budgetHtml=budget>0?`<div class="budget-vs${sum>budget?' over':''}"><div class="meta-line">예산의 <b>${used}%</b> 사용 · 예산 ${money(budget)} · ${sum>budget?`초과 <b>${money(sum-budget)}</b>`:`남음 <b>${money(budget-sum)}</b>`}</div>${bar(Math.min(100,used),'예산 사용률 ')}</div>`:'';
+      const extraCard=panel('큰 지출 Top 3',top3Html)+(ratios||budgetHtml?panel('지출 방식',ratios+budgetHtml):'');
+      return back+strip+hero+donut+dayCard+cmpCard+payerCard+extraCard;
     }
     if (page==='stats') {
       const [y] = month.split('-').map(Number);
@@ -535,6 +632,8 @@
   extras.attrs = {timingOf, methodOf, TIMING, METHOD, TIMING_DEFAULT, METHOD_DEFAULT};
   extras.excluded = {isExcluded, counted, EXCLUDE_KEY, EXCLUDE_LABEL, EXCLUDE_EMOJI, excludeSeg};
   extras.travel = {TRAVEL_CATS, CUSTOM, periodOf, shortDate, CAT_EMOJI, catsFor, catPicker};
+  // 여행 리포트: the ONE tier map (daily spend → character/title/lines) + the art hook; generated images later replace `artFor` only.
+  extras.report = {REPORT_TIERS, tierOf, artFor, REPORT_SEEN_KEY};
   // 공동 purposes: emoji + category template per purpose; `tripFormSync(form)` is called by app.js on purpose changes in the create/edit form.
   extras.purposes = {PURPOSES, PURPOSE_NAMES, PURPOSE_DEFAULT, PURPOSE_MAX, CUSTOM_PURPOSE, CUSTOM_PURPOSE_VALUE:CUSTOM, purposeOf, purposeEmoji, purposeInfo, catsFor, tripFormSync, tripAddForm, resolveTrip};
   window.extras=extras;

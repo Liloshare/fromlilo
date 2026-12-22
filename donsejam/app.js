@@ -14,7 +14,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const money = n => new Intl.NumberFormat('ko-KR').format(Number(n)||0)+'원';
   // Thin-line icons for the '+' menu tiles (stroke inherits currentColor via CSS).
   const MENU_ICONS={settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',travel:'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 7.5v12M15 7.5v12"/>',stats:'<path d="M3.5 20h17M6.5 20v-7M12 20V5M17.5 20v-10"/>',saving:'<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'};
-  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'테마 예산',stats:'통계'};
+  const names = {expense:'지출',income:'수입',analysis:'분석',home:'홈',saving:'저축',settings:'설정',travel:'테마 예산',stats:'통계',report:'여행 리포트'};
   // Bottom-nav right slot (v12): the user picks one of these in 설정 → 화면; stored as record kind 'pref' {key:'navRight', value}. Default 통계.
   // The chosen page leaves the ＋ menu (no duplicate entry); the previous one returns. Glyphs match the ⌂ home glyph style.
   const NAV_RIGHT = {stats:{glyph:'▤',label:'통계'},saving:{glyph:'◇',label:'저축'},travel:{glyph:'◈',label:'테마'},settings:{glyph:'⚙︎',label:'설정'}};
@@ -49,7 +49,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   const bulkRows=()=>records.filter(r=>r.kind==='tripCost'&&bulk.has(String(r.id)));
   const clampDate=(d,trip)=>{if(!d)return '';const s=String(trip?.date||''),e=String(trip?.endDate||'');return s&&d<s?s:(e&&d>e?e:d);};
   // Member list for a trip, fetched once per session (and again after invite/remove/leave); re-renders when it lands.
-  async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel')render();}catch{}}
+  async function loadMembers(id,force=false){if(!id||!email)return;if(members.has(String(id))&&!force)return;members.set(String(id),[]);try{const list=await db.tripMembers(id);members.set(String(id),Array.isArray(list)?list:[]);if(page==='travel'||page==='report')render();}catch{}}
   // Records as the Google Sheets export sees them: payer uids resolved to names (never export a uid; '나' stays '나').
   const sheetView=()=>records.map(r=>r.kind==='tripCost'&&r.payer!=null?{...r,payer:payerName(r.payer)}:r);
   // Stale-while-revalidate: the last list is kept per user (IndexedDB → localStorage fallback) so a warm open renders at once
@@ -514,11 +514,12 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const ex=typeof window.extras==='function'?window.extras:null;
     // Inner list scrollers keep their position across re-renders (a row edit must not jump the list back to the top).
     const keepScroll=lastPage===page?[...app.querySelectorAll('.list-scroll')].map(e=>e.scrollTop):[];lastPage=page;
-    // 테마 예산 (travel) has no title row: the theme index is the first thing on the page.
-    app.innerHTML=page==='home'?home():(page==='travel'?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
+    // 테마 예산 (travel) and 여행 리포트 (report) have no title row: the theme index / the ← link is the first thing on the page.
+    app.dataset.page=page;
+    app.innerHTML=page==='home'?home():((page==='travel'||page==='report')?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
     fitLists();[...app.querySelectorAll('.list-scroll')].forEach((e,i)=>{if(keepScroll[i])e.scrollTop=keepScroll[i];});
     goalSlot();
-    if(page==='travel'){const t=currentTrip();if(t)loadMembers(t.id);}
+    if(page==='travel'||page==='report'){const t=currentTrip();if(t)loadMembers(t.id);}
     autofill().catch(e=>notify(e.message));
   }
   function dialog(title,html,closable=true){sheet.className='';sheet.innerHTML=`<div class="panel-head"><h2 id="sheet-title">${title}</h2>${closable?btn('close','닫기','text'):''}</div>${html}`;if(!sheet.open)sheet.showModal();}
@@ -572,7 +573,11 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();
     // Opening 여행 with a shared trip re-fetches the list (no realtime: this is how the other member's new rows show up).
-    case 'page':sheet.close();page=v;tripId='';tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
+    case 'page':sheet.close();tripId=(v==='travel'&&page==='report')?tripId:'';page=v;tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
+    // 여행 리포트 (v17): reached by a right→left swipe on 테마 예산 or the 리포트 › button; `tripId` = the reported group (so ← keeps the selection).
+    case 'report':{const t=tripById(v)||currentTrip();if(!t)return;sheet.close();page='report';tripId=String(t.id);tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);return;}
+    case 'report-go':{try{localStorage.setItem(REPORT_SEEN+v,'1');}catch{}render();window.scrollTo(0,0);return;}
+    case 'report-trip':tripId=v;render();window.scrollTo(0,0);return;
     // Travel tab strip: pick a trip (or 전체); ＋ toggles the inline add form; 👥 N명 toggles the member popover in the header.
     case 'trip-tab':tripId=v;tripAddOpen=false;membersOpen=false;bulk.clear();render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
     // Theme tile: switch theme, default group = the most recent one in it (tripId '' → extras picks it).
@@ -676,6 +681,13 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   ['pointerup','pointercancel','scroll'].forEach(t=>document.addEventListener(t,()=>{lpCancel();},{capture:true,passive:true}));
   document.addEventListener('contextmenu',e=>{if(e.target.closest('.trip-costs .txn'))e.preventDefault();});
   window.donBulk={select:id=>{bulk.add(String(id));render();},ids:()=>[...bulk],clear:()=>{bulk.clear();render();}};
+  // v17 swipe right→left on 테마 예산 → 여행 리포트 for the shown group (≥ 70 px, |dy| < 40 px). Pointer events cover touch and mouse; gestures that
+  // start in a horizontally scrolling strip, in bulk mode, on the 전체 tab, or in a form control are ignored. `#app[data-page=travel]` has
+  // touch-action:pan-y so a horizontal touch swipe keeps firing pointer events instead of being cancelled by the vertical pan.
+  const REPORT_SEEN='don:report-seen:'; let swipe=null;
+  app.addEventListener('pointerdown',e=>{swipe=null;if(page!=='travel'||bulk.size||e.button>0||e.target.closest('.fcards,.trip-strip,.theme-index,input,select,textarea,dialog'))return;swipe={x:e.clientX,y:e.clientY};},{passive:true});
+  app.addEventListener('pointerup',e=>{if(!swipe)return;const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;if(page!=='travel'||tripId==='all'||bulk.size||dx>-70||Math.abs(dy)>=40)return;const t=currentTrip();if(t)act('report',String(t.id)).catch(err=>notify(err.message));},{passive:true});
+  app.addEventListener('pointercancel',()=>{swipe=null;},{passive:true});
   // --- Inline category edit: the row's pill becomes a <select> (categories in use + budget categories + 새 카테고리…); a pick saves at once,
   // 새 카테고리… swaps in a text input (Enter saves). Escape or focusing elsewhere cancels and re-renders the row.
   const NEW_CAT='__new__';
