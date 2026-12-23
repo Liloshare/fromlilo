@@ -166,7 +166,7 @@
     const editRow = (r,label,value) => btn('edit',`<span>${esc(label)}${autoTag(r)}</span><strong>${esc(value)} ›</strong>`,'budget-row',r.id);
     const emoji = typeof categoryEmoji==='function'?categoryEmoji:(window.categoryEmoji||(()=>'🧾'));
     // One-line transaction row shared with Home (app.js txn); fallback keeps the same shape without the inline category pill.
-    const txnRow = (r,kind='expense',tag='') => typeof txn==='function'?txn(r,kind,tag):`<div class="txn${isExcluded(r)?' excluded':''}" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}"><span class="row-icon" aria-hidden="true">${esc(emoji(r.category,kind))}</span><span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${tag}</span><span class="cat-pill">${esc(r.category)}</span><strong>${money(r.amount)}</strong></div>`;
+    const txnRow = (r,kind='expense',tag='') => typeof txn==='function'?txn(r,kind,tag):`<div class="txn${isExcluded(r)?' excluded':''}" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}"><span class="row-icon" aria-hidden="true">${esc(emoji(r.category,kind))}</span><span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${tag}</span><strong>${money(r.amount)}</strong></div>`;
     // Travel payer: optional tripCost.payer; blank/missing counts as '나' (me). Uids (shared trips) show as member names.
     const nameOf = typeof payerName==='function'?payerName:(p=>p);
     const payerTag = r => isMine(r,me)?'':`<em class="payer-tag" title="지출자">${esc(nameOf(payerKey(r)))}</em>`;

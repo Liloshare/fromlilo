@@ -278,10 +278,9 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   function auth(){const title=signup?'회원가입':'로그인';return `<section class="welcome"><h1>나의 돈을,<br>한눈에.</h1><p>매일의 지출부터 한 달의 흐름까지<br>돈세잠에 차곡차곡 기록해요.</p>${SPACE}</section><section class="panel auth"><h2>${title}</h2>${pendingJoin()?`<p class="hint join-hint" role="status">${JOIN_HINT}</p>`:''}${btn('google',GOOGLE_G+'<span>Google로 계속하기</span>','google')}<p class="or" aria-hidden="true"><span>또는 이메일로</span></p><form id="ledger-auth"><label>이메일<input name="email" type="email" autocomplete="email" required></label>${signup?'<label>닉네임<input name="nickname" type="text" autocomplete="nickname" required minlength="2" maxlength="12" pattern=".{2,12}" placeholder="멤버에게 보여줄 이름 (2~12자)"></label>':''}<label>비밀번호<input name="password" type="password" autocomplete="${signup?'new':'current'}-password" required></label><p class="error" role="alert"></p><button class="primary">${title}</button>${signup?`<p class="consent">가입하면 <a href="./terms.html">이용약관</a>과 <a href="./privacy.html">개인정보처리방침</a>에 동의한 것으로 봅니다.</p>`:''}</form>${authNote?`<p class="note" role="status">${esc(authNote)}</p>`:''}${btn('auth-mode',signup?'계정이 있나요? 로그인':'처음 오셨나요? 회원가입','text')}${!signup&&db.supportsRecovery?btn('forgot','비밀번호를 잊으셨나요?','text forgot'):''}<p class="legal-links">${LEGAL_LINKS}</p></section>`;}
   // Password recovery: opened from the reset mail (hash type=recovery → Supabase signs the user in); set a new password before using the app.
   function recover(){return `<section class="panel auth"><h2>새 비밀번호 설정</h2><p class="hint">새 비밀번호를 정해 주세요.</p><form id="ledger-recover"><label>새 비밀번호<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>새 비밀번호 확인<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label><p class="error" role="alert"></p><button class="primary">비밀번호 바꾸기</button></form>${btn('recover-cancel','취소','text')}</section>`;}
-  // One-line transaction row: [emoji] [label] [category pill] … [amount]. The row is a div (role=button) so the pill can be its own
-  // button (inline category edit) without nesting buttons; `tag` is extra inline markup (travel payer).
-  const pill=(r,text)=>`<button type="button" class="cat-pill" data-ledger="cat-edit" data-value="${esc(r.id)}" title="카테고리 바꾸기" aria-label="카테고리 ${esc(text)} (눌러서 바꾸기)">${esc(text)}</button>`;
-  function txn(r,kind=r.kind,tag=''){return `<div class="txn${isExcluded(r)?' excluded':''}" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}">${icon(r.category,kind)}<span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${exclTag(r)}${tag}</span>${pill(r,r.category||'기타')}<strong>${money(r.amount)}</strong></div>`;}
+  // One-line transaction row: [emoji] [label + tags] … [amount] (v19: the category text pill is gone — the emoji icon carries the category;
+  // category changes go through the row editor / bulk 분류). The row is a div (role=button); `tag` is extra inline markup (travel payer).
+  function txn(r,kind=r.kind,tag=''){return `<div class="txn${isExcluded(r)?' excluded':''}" role="button" tabindex="0" data-ledger="edit" data-value="${esc(r.id)}" title="${esc(r.category||'기타')}">${icon(r.category,kind)}<span class="details"><b>${esc(r.label||r.category)}</b>${autoTag(r)}${exclTag(r)}${tag}</span><strong>${money(r.amount)}</strong></div>`;}
   const DOW='일월화수목금토';
   function dayHead(date){const d=String(date||'');const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d);if(!m)return d||'날짜 없음';const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return `${Number(m[2])}월 ${Number(m[3])}일 (${DOW[dt.getDay()]})`;}
   // Rows grouped under slim date headers (newest day first), so the per-row date line can go.
@@ -507,8 +506,22 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
       const card=el.closest('.panel'); if(!card)continue;
       card.classList.add('list-card'); card.style.height='';
       if(card.offsetHeight>h)card.style.height=h+'px';
+      // v19: the thin scrollbar shows only when the list needs about a full page of scrolling or more.
+      el.classList.toggle('has-bar',el.scrollHeight>=2*el.clientHeight);
     }
+    listHandoff();
   }
+  // v19 scroll hand-off: the inner list only scrolls once the page is at its bottom (= the list card is pinned under the mast, its bottom on
+  // the dock). Until then `.list-scroll` is overflow hidden so wheel/touch over it scrolls the PAGE; `scrollable` (overflow auto) is added
+  // when `scrollY + innerHeight >= scrollHeight − 2` and removed again when the page scrolls up. A page without overflow is scrollable at once;
+  // `overscroll-behavior-y:auto` lets a pull-down at the list top chain back to the page.
+  function listHandoff(){
+    const lists=app.querySelectorAll('.list-scroll'); if(!lists.length)return;
+    const de=document.documentElement;
+    const atBottom=window.scrollY+window.innerHeight>=de.scrollHeight-2;
+    lists.forEach(el=>el.classList.toggle('scrollable',atBottom));
+  }
+  window.addEventListener('scroll',listHandoff,{passive:true});
   window.addEventListener('resize',fitLists);window.addEventListener('orientationchange',fitLists);
   function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}const nr=navRight();dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page',`<span>${NAV_RIGHT[nr].glyph}</span>${NAV_RIGHT[nr].label}`,(page===nr?'active':'')+' nav-right',nr);
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
@@ -613,7 +626,6 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'filter':{const key=el?.dataset.key||'';const set=filters[key]||(filters[key]=new Set());if(!v)set.clear();else if(v===EXCL){const on=set.has(v);set.clear();if(!on)set.add(v);}else{set.delete(EXCL);if(set.has(v))set.delete(v);else set.add(v);}return render();}
 
     case 'goal-edit':return goalEdit();
-    case 'cat-edit':if(r&&el)catEdit(r,el);return;
     // 설정 → 화면: right nav button choice → upsert the 'pref' row (newest wins), re-render dock + menu.
     case 'nav-right':{if(!NAV_RIGHT[v])return;const cur=pref('navRight');if(cur?.value===v)return;const p=save({kind:'pref',key:'navRight',value:v},cur?.id);render();notify(`오른쪽 버튼을 ${NAV_RIGHT_LABELS[v]}(으)로 바꿨어요.`);await p;return;}
     case 'menu':return dialog('전체 메뉴',`<div class="menu-grid menu-icons">${['settings','travel','stats','saving'].filter(k=>k!==navRight()).map(k=>btn('page',`<svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[k]}</svg><small>${names[k]}</small>`,'tile tile-icon',k)).join('')}</div><div class="account"><small>${esc(nickname||'내 계정')}</small>${btn('logout','로그아웃','text')}</div>`);
@@ -670,17 +682,17 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     }
     return ops;
   }
-  document.addEventListener('click',async e=>{if(e.target.closest('.cat-select,.cat-new'))return;
+  document.addEventListener('click',async e=>{
     // Long-press just armed selection mode / opened the group menu: swallow the click that follows the pointerup.
     if(bulkArmed){bulkArmed=false;e.preventDefault();e.stopPropagation();return;}
     // Group menu: a click on the dialog's backdrop (the dialog element itself, outside its box) closes it.
     if(groupMenu&&e.target instanceof HTMLDialogElement&&e.target.classList.contains('group-menu')){groupMenu='';render();return;}
     const b=e.target.closest('[data-ledger]');if(!b)return;
-    // In selection mode a tap ANYWHERE on a cost row (category pill and amount included) toggles it instead of opening the editor / inline select.
-    if(bulk.size&&(b.dataset.ledger==='edit'||b.dataset.ledger==='cat-edit')&&b.closest('.trip-costs')){const rowEl=b.closest('.txn[data-value]');if(rowEl){e.preventDefault();const id=rowEl.dataset.value;bulk.has(id)?bulk.delete(id):bulk.add(id);render();return;}}
+    // In selection mode a tap ANYWHERE on a cost row (amount included) toggles it instead of opening the editor.
+    if(bulk.size&&b.dataset.ledger==='edit'&&b.closest('.trip-costs')){const rowEl=b.closest('.txn[data-value]');if(rowEl){e.preventDefault();const id=rowEl.dataset.value;bulk.has(id)?bulk.delete(id):bulk.add(id);render();return;}}
     if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
-  // Long-press (≈450 ms, < 8 px travel) on a 테마 예산 cost row enters selection mode with that row selected (the pill included — a plain tap
-  // on the pill still opens the inline select); the same gesture on a theme tile opens the group menu for that theme. Mouse right-click/contextmenu
+  // Long-press (≈450 ms, < 8 px travel) anywhere on a 테마 예산 cost row enters selection mode with that row selected; the same gesture on a
+  // theme tile opens the group menu for that theme. Mouse right-click/contextmenu
   // is suppressed on those elements so the browser menu never fights the gesture; `window.donBulk` / `window.donGroupMenu` = test hooks (no timers).
   let lp=null;
   const lpCancel=()=>{if(lp){clearTimeout(lp.t);lp=null;}};
@@ -703,24 +715,13 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   app.addEventListener('pointerdown',e=>{swipe=null;if(page!=='travel'||bulk.size||e.button>0||e.target.closest('.fcards,.trip-strip,.theme-index,input,select,textarea,dialog'))return;swipe={x:e.clientX,y:e.clientY};},{passive:true});
   app.addEventListener('pointerup',e=>{if(!swipe)return;const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;if(page!=='travel'||tripId==='all'||bulk.size||dx>-70||Math.abs(dy)>=40)return;const t=currentTrip();if(t)act('report',String(t.id)).catch(err=>notify(err.message));},{passive:true});
   app.addEventListener('pointercancel',()=>{swipe=null;},{passive:true});
-  // --- Inline category edit: the row's pill becomes a <select> (categories in use + budget categories + 새 카테고리…); a pick saves at once,
-  // 새 카테고리… swaps in a text input (Enter saves). Escape or focusing elsewhere cancels and re-renders the row.
-  const NEW_CAT='__new__';
-  function catOptions(r){const same=records.filter(x=>x.kind===r.kind).map(x=>x.category), budgets=records.filter(x=>x.kind==='budget').map(x=>x.category);return [...new Set([...same,...budgets].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));}
-  function catEdit(r,el){const cur=r.category||'';const sel=document.createElement('select');sel.className='cat-select';sel.dataset.id=String(r.id);sel.setAttribute('aria-label','카테고리 선택');for(const c of catOptions(r))sel.add(new Option(c,c,false,c===cur));sel.add(new Option('새 카테고리…',NEW_CAT));el.replaceWith(sel);sel.focus();}
-  async function catSave(r,category){const c=String(category||'').trim().slice(0,80);if(!c||c===(r.category||'')){render();return;}const p={...r,category:c};delete p.id;delete p.auto;try{await save(p,r.id);notify('카테고리를 바꿨어요.');}catch(err){notify(err.message);render();}}
-  const catNewInput=id=>{const i=document.createElement('input');i.type='text';i.className='cat-new';i.maxLength=80;i.placeholder='새 카테고리';i.dataset.id=id;i.setAttribute('aria-label','새 카테고리 이름');i.setAttribute('enterkeyhint','done');i.autocomplete='off';return i;};
-  const catRecord=t=>records.find(x=>String(x.id)===t.dataset.id);
-  document.addEventListener('change',async e=>{const t=e.target;if(!t.classList.contains('cat-select')||t.dataset.done)return;const r=catRecord(t);t.dataset.done='1';if(!r){render();return;}if(t.value===NEW_CAT){const i=catNewInput(t.dataset.id);t.replaceWith(i);i.focus();return;}await catSave(r,t.value);});
+  // (v19) The inline category edit (`.cat-pill` → `<select>`) is gone; category changes go through the row editor and the bulk 분류 action.
   document.addEventListener('keydown',async e=>{const t=e.target;if(!(t instanceof Element))return;
     if(t.id==='goal-input'){if(e.key==='Enter'){e.preventDefault();await goalSave(t);}else if(e.key==='Escape'){e.preventDefault();t.dataset.done='1';goalSlot();}return;}
-    if(t.classList.contains('cat-new')){if(e.key==='Enter'){e.preventDefault();if(t.dataset.done)return;t.dataset.done='1';const r=catRecord(t);if(r)await catSave(r,t.value);else render();}else if(e.key==='Escape'){e.preventDefault();t.dataset.done='1';render();}return;}
-    if(t.classList.contains('cat-select')&&e.key==='Escape'){e.preventDefault();t.dataset.done='1';render();return;}
     if((t.classList.contains('txn')||t.classList.contains('trip-name'))&&t.getAttribute('role')==='button'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();t.click();}
   });
   document.addEventListener('focusout',e=>{const t=e.target;if(!(t instanceof Element))return;
     if(t.id==='goal-input'){if(!t.dataset.done)goalSave(t);return;}
-    if(t.classList.contains('cat-select')||t.classList.contains('cat-new')){if(t.dataset.done)return;t.dataset.done='1';if(t.isConnected)render();}
   });
   document.addEventListener('change',e=>{if(e.target.id==='ledger-month'){if(/^\d{4}-\d{2}$/.test(e.target.value))month=e.target.value;render();}});
   // Template modal: switching 지출/수입 swaps the category chip strip (categories differ per kind); typed label/amount stay.
