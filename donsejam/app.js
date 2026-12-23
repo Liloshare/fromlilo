@@ -32,6 +32,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
   let theme='';
   // 테마 예산 bulk select (v15): long-press a cost row → selection mode; tap toggles rows; the bar offers 일자/분류 change + 삭제. Ids as strings.
   let bulk=new Set(), bulkArmed=false;
+  // v18 group menu (replaces the horizontal group strip): the theme whose groups are listed in the open `dialog.group-menu`, '' = closed.
+  let groupMenu='';
   // Shared trips (supabase/sharing.sql): `uid` = my auth user id (payer key on shared trips); `members` caches tripMembers() per trip id
   // ([] = loading/unknown, owner first once loaded); a pending ?join= token waits in sessionStorage until the user is signed in.
   let uid=''; const members=new Map(); const JOIN_KEY='don:join', JOIN_HINT='테마 예산 초대를 수락하려면 로그인하세요';
@@ -486,31 +488,31 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     const body=filtered.summary+(kind==='expense'?budgetHead(varC,catActive):'')+filtered.bar+`<div class="list-scroll">${rows(filtered.rows)}${fixedHtml}</div>`;
     return head+panel(kind==='income'?'입금 내역':'지출 내역',body,tools);
   }
-  // v16 inner-scrolling lists: `.list-scroll` (home 지출 내역 rows, 테마 예산 비용 내역 rows) gets an explicit height so the scroll area ends
-  // just above the bottom dock and the summary card above stays put. Measured in document coordinates (scrollY added back), so the result
-  // does not depend on how far the page is scrolled; min 240px. Re-run after every render() and on resize / orientation change.
+  // v18 pinned list card: the page scrolls normally until the list CARD (home 지출 내역 / 테마 예산 비용 내역, the `.panel` around `.list-scroll`)
+  // reaches the top under the mast (sticky while `body.list-fit`); from there the card is effectively pinned and only the rows inside scroll.
+  // The CARD (not the scroller) gets height = innerHeight − mast − dock space and becomes a flex column (`.panel.list-card`), main's bottom
+  // padding = dock space (`--dock-space`), so at max page scroll the card bottom meets the dock top. A card whose natural content is shorter
+  // than that keeps its natural height (no blank strip). Re-run after every render() and on resize / orientation change.
   let lastPage='';
-  const LIST_MIN=240, LIST_GAP=8;
+  const LIST_MIN=320;
   function fitLists(){
-    const lists=app.querySelectorAll('.list-scroll'); if(!lists.length){document.body.classList.remove('list-fit');return;}
+    const lists=[...app.querySelectorAll('.list-scroll')]; if(!lists.length){document.body.classList.remove('list-fit');return;}
     const dockRect=dock.hidden?null:dock.getBoundingClientRect();
-    const dockSpace=dockRect&&dockRect.height?window.innerHeight-dockRect.top:0;
-    let clamped=false;
+    const dockSpace=dockRect&&dockRect.height?Math.max(0,Math.round(window.innerHeight-dockRect.top)):0;
+    const mastH=document.querySelector('.mast')?.offsetHeight||0;
+    document.body.classList.add('list-fit');
+    document.body.style.setProperty('--dock-space',dockSpace+'px');
+    const h=Math.max(LIST_MIN,Math.floor(window.innerHeight-mastH-dockSpace));
     for(const el of lists){
-      const top=el.getBoundingClientRect().top+window.scrollY;
-      const pad=parseFloat(getComputedStyle(el.closest('.panel')||el).paddingBottom)||0;
-      const h=Math.floor(window.innerHeight-top-dockSpace-pad-LIST_GAP);
-      if(h<LIST_MIN)clamped=true;
-      // max-height (not height): a short list keeps its natural height instead of leaving a blank strip above the dock.
-      el.style.maxHeight=Math.max(LIST_MIN,h)+'px';
+      const card=el.closest('.panel'); if(!card)continue;
+      card.classList.add('list-card'); card.style.height='';
+      if(card.offsetHeight>h)card.style.height=h+'px';
     }
-    // When the list fits, main's dock clearance shrinks so the page itself has nothing left to scroll; clamped lists keep the normal padding.
-    document.body.classList.toggle('list-fit',!clamped);
   }
   window.addEventListener('resize',fitLists);window.addEventListener('orientationchange',fitLists);
   function render(){if(recovery){app.className='auth-layout';dock.hidden=true;dock.innerHTML='';app.innerHTML=recover();goalSlot();return;}app.className=email?'ledger':'auth-layout';dock.hidden=!email;if(!email){app.innerHTML=auth();dock.innerHTML='';goalSlot();return;}const nr=navRight();dock.innerHTML=btn('page','<span>⌂</span>홈',page==='home'?'active':'','home')+btn('menu','<span class="plus">＋</span>메뉴','menu')+btn('page',`<span>${NAV_RIGHT[nr].glyph}</span>${NAV_RIGHT[nr].label}`,(page===nr?'active':'')+' nav-right',nr);
     // Other pages: the page title and its primary control (조회 월 / 항목 관리) share one headline row (extras.headline), then the body.
-    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,navRight:nr,navRightOptions:NAV_RIGHT_LABELS,bulk};
+    const ctx={records,esc,money,month,today:todayISO(),refresh,save,remove,btn,panel,empty,tripId,theme,chips,categoryEmoji,txn,sheets,me:uid,members,payerName,email,nickname,tripAddOpen,membersOpen,navRight:nr,navRightOptions:NAV_RIGHT_LABELS,bulk,groupMenu};
     const ex=typeof window.extras==='function'?window.extras:null;
     // Inner list scrollers keep their position across re-renders (a row edit must not jump the list back to the top).
     const keepScroll=lastPage===page?[...app.querySelectorAll('.list-scroll')].map(e=>e.scrollTop):[];lastPage=page;
@@ -518,6 +520,8 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     app.dataset.page=page;
     app.innerHTML=page==='home'?home():((page==='travel'||page==='report')?'':`<div class="headline"><h1>${names[page]}</h1>${ex?.headline?ex.headline(page,ctx):''}</div>`)+(ex?ex(page,ctx):panel(names[page],empty('이 화면을 아직 불러올 수 없어요.')));
     fitLists();[...app.querySelectorAll('.list-scroll')].forEach((e,i)=>{if(keepScroll[i])e.scrollTop=keepScroll[i];});
+    // Group menu: extras renders the <dialog class="group-menu"> while `groupMenu` is set; it is shown modally after every render (innerHTML recreates it).
+    { const gm=app.querySelector('dialog.group-menu'); if(gm){if(page!=='travel'||!groupMenu)groupMenu=''; else if(!gm.open)gm.showModal(); if(groupMenu)gm.querySelector('.gm-row[aria-pressed="true"]')?.focus();} else groupMenu=''; }
     goalSlot();
     if(page==='travel'||page==='report'){const t=currentTrip();if(t)loadMembers(t.id);}
     autofill().catch(e=>notify(e.message));
@@ -573,15 +577,17 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     case 'forgot':return dialog('비밀번호 재설정',`<p class="hint">가입한 이메일로 재설정 링크를 보내 드려요.</p><form id="ledger-forgot"><label>이메일<input name="email" type="email" autocomplete="email" required value="${esc($('#ledger-auth')?.elements.email.value||'')}"></label><p class="error" role="alert"></p><button class="primary">재설정 메일 보내기</button></form>`);
     case 'recover-cancel':recovery=false;clearHash();await db.logout().catch(()=>{});reset();return;case 'tab':tab=v;return render();
     // Opening 여행 with a shared trip re-fetches the list (no realtime: this is how the other member's new rows show up).
-    case 'page':sheet.close();tripId=(v==='travel'&&page==='report')?tripId:'';page=v;tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
+    case 'page':sheet.close();tripId=(v==='travel'&&page==='report')?tripId:'';page=v;groupMenu='';tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);if(v==='travel'&&records.some(r=>r.shared))refresh().catch(()=>{});return;
     // 여행 리포트 (v17): reached by a right→left swipe on 테마 예산 or the 리포트 › button; `tripId` = the reported group (so ← keeps the selection).
     case 'report':{const t=tripById(v)||currentTrip();if(!t)return;sheet.close();page='report';tripId=String(t.id);tripAddOpen=false;membersOpen=false;bulk.clear();render();window.scrollTo(0,0);return;}
     case 'report-go':{try{localStorage.setItem(REPORT_SEEN+v,'1');}catch{}render();window.scrollTo(0,0);return;}
     case 'report-trip':tripId=v;render();window.scrollTo(0,0);return;
     // Travel tab strip: pick a trip (or 전체); ＋ toggles the inline add form; 👥 N명 toggles the member popover in the header.
-    case 'trip-tab':tripId=v;tripAddOpen=false;membersOpen=false;bulk.clear();render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
+    case 'trip-tab':case 'group-pick':if(v==='all'&&groupMenu)theme=groupMenu;groupMenu='';tripId=v;tripAddOpen=false;membersOpen=false;bulk.clear();render();if(v!=='all'&&isSharedTrip(tripById(v)))refresh().catch(()=>{});return;
+    case 'group-menu':groupMenu=curThemeName();membersOpen=false;render();return;
+    case 'group-close':groupMenu='';render();return;
     // Theme tile: switch theme, default group = the most recent one in it (tripId '' → extras picks it).
-    case 'theme-tab':theme=v;tripId='';tripAddOpen=false;membersOpen=false;bulk.clear();render();return;
+    case 'theme-tab':theme=v;tripId='';groupMenu='';tripAddOpen=false;membersOpen=false;bulk.clear();render();return;
     // Bulk selection (테마 예산 costs): toggle / select all shown / clear / 일자 / 분류 / 삭제.
     case 'bulk-toggle':{if(bulk.has(v))bulk.delete(v);else bulk.add(v);render();return;}
     case 'bulk-all':{document.querySelectorAll('.trip-costs .txn[data-value]').forEach(el=>bulk.add(el.dataset.value));render();return;}
@@ -665,22 +671,31 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     return ops;
   }
   document.addEventListener('click',async e=>{if(e.target.closest('.cat-select,.cat-new'))return;
-    // Long-press just armed selection mode: swallow the click that follows the pointerup.
+    // Long-press just armed selection mode / opened the group menu: swallow the click that follows the pointerup.
     if(bulkArmed){bulkArmed=false;e.preventDefault();e.stopPropagation();return;}
+    // Group menu: a click on the dialog's backdrop (the dialog element itself, outside its box) closes it.
+    if(groupMenu&&e.target instanceof HTMLDialogElement&&e.target.classList.contains('group-menu')){groupMenu='';render();return;}
     const b=e.target.closest('[data-ledger]');if(!b)return;
-    // In selection mode a tap on a cost row toggles it instead of opening the editor (the pill's inline select is skipped too).
-    if(bulk.size&&b.dataset.ledger==='edit'&&b.closest('.trip-costs')){e.preventDefault();bulk.has(b.dataset.value)?bulk.delete(b.dataset.value):bulk.add(b.dataset.value);render();return;}
+    // In selection mode a tap ANYWHERE on a cost row (category pill and amount included) toggles it instead of opening the editor / inline select.
+    if(bulk.size&&(b.dataset.ledger==='edit'||b.dataset.ledger==='cat-edit')&&b.closest('.trip-costs')){const rowEl=b.closest('.txn[data-value]');if(rowEl){e.preventDefault();const id=rowEl.dataset.value;bulk.has(id)?bulk.delete(id):bulk.add(id);render();return;}}
     if(b.closest('summary'))e.preventDefault();b.disabled=true;try{await act(b.dataset.ledger,b.dataset.value,b);}catch(err){notify(err.message);}finally{b.disabled=false;}});
-  // Long-press (≈450 ms, < 8 px travel) on a 테마 예산 cost row enters selection mode with that row selected. Mouse right-click/contextmenu is
-  // suppressed on those rows so the browser menu never fights the gesture; `window.donBulk` = test hook (select/arm without timers).
+  // Long-press (≈450 ms, < 8 px travel) on a 테마 예산 cost row enters selection mode with that row selected (the pill included — a plain tap
+  // on the pill still opens the inline select); the same gesture on a theme tile opens the group menu for that theme. Mouse right-click/contextmenu
+  // is suppressed on those elements so the browser menu never fights the gesture; `window.donBulk` / `window.donGroupMenu` = test hooks (no timers).
   let lp=null;
   const lpCancel=()=>{if(lp){clearTimeout(lp.t);lp=null;}};
-  document.addEventListener('pointerdown',e=>{const row=e.target.closest('.trip-costs .txn[data-value]');if(!row||e.button>0||e.target.closest('.cat-pill'))return;lpCancel();
-    lp={x:e.clientX,y:e.clientY,t:setTimeout(()=>{lp=null;bulkArmed=true;bulk.add(row.dataset.value);if(navigator.vibrate)try{navigator.vibrate(10);}catch{}render();},450)};});
+  document.addEventListener('pointerdown',e=>{if(e.button>0)return;const row=e.target.closest('.trip-costs .txn[data-value]'), tile=row?null:e.target.closest('.theme-index .theme-tile[data-ledger="theme-tab"]');if(!row&&!tile)return;lpCancel();
+    lp={x:e.clientX,y:e.clientY,t:setTimeout(()=>{lp=null;bulkArmed=true;if(row)bulk.add(row.dataset.value);else groupMenu=tile.dataset.value;if(navigator.vibrate)try{navigator.vibrate(10);}catch{}render();},450)};});
   document.addEventListener('pointermove',e=>{if(lp&&Math.hypot(e.clientX-lp.x,e.clientY-lp.y)>8)lpCancel();});
   ['pointerup','pointercancel','scroll'].forEach(t=>document.addEventListener(t,()=>{lpCancel();},{capture:true,passive:true}));
-  document.addEventListener('contextmenu',e=>{if(e.target.closest('.trip-costs .txn'))e.preventDefault();});
+  document.addEventListener('contextmenu',e=>{if(e.target.closest('.trip-costs .txn,.theme-index .theme-tile'))e.preventDefault();});
   window.donBulk={select:id=>{bulk.add(String(id));render();},ids:()=>[...bulk],clear:()=>{bulk.clear();render();}};
+  // Group menu (v18, replaces the horizontal group strip): `groupMenu` = the theme whose groups are listed ('' = closed). Opened by a long-press on a
+  // theme tile or a tap on the group name (`group-menu` action); `group-pick` selects a group (or 'all' = the analysis page) and closes it.
+  const curThemeName=()=>window.extras?.purposes?.resolveTrip?.(records,tripId,theme).curTheme||theme||'';
+  window.donGroupMenu={open:t=>{groupMenu=t||curThemeName();render();},close:()=>{groupMenu='';render();},isOpen:()=>!!groupMenu};
+  // Escape (dialog `cancel`) on the group menu closes it through state so the next render does not reopen it.
+  app.addEventListener('cancel',e=>{if(e.target instanceof HTMLDialogElement&&e.target.classList.contains('group-menu')){e.preventDefault();groupMenu='';render();}},true);
   // v17 swipe right→left on 테마 예산 → 여행 리포트 for the shown group (≥ 70 px, |dy| < 40 px). Pointer events cover touch and mouse; gestures that
   // start in a horizontally scrolling strip, in bulk mode, on the 전체 tab, or in a form control are ignored. `#app[data-page=travel]` has
   // touch-action:pan-y so a horizontal touch swipe keeps firing pointer events instead of being cancelled by the vertical pan.
@@ -701,7 +716,7 @@ import { createCache, signature, mergeWrites, inviteUrl } from './api-core.js';
     if(t.id==='goal-input'){if(e.key==='Enter'){e.preventDefault();await goalSave(t);}else if(e.key==='Escape'){e.preventDefault();t.dataset.done='1';goalSlot();}return;}
     if(t.classList.contains('cat-new')){if(e.key==='Enter'){e.preventDefault();if(t.dataset.done)return;t.dataset.done='1';const r=catRecord(t);if(r)await catSave(r,t.value);else render();}else if(e.key==='Escape'){e.preventDefault();t.dataset.done='1';render();}return;}
     if(t.classList.contains('cat-select')&&e.key==='Escape'){e.preventDefault();t.dataset.done='1';render();return;}
-    if(t.classList.contains('txn')&&t.getAttribute('role')==='button'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();t.click();}
+    if((t.classList.contains('txn')||t.classList.contains('trip-name'))&&t.getAttribute('role')==='button'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();t.click();}
   });
   document.addEventListener('focusout',e=>{const t=e.target;if(!(t instanceof Element))return;
     if(t.id==='goal-input'){if(!t.dataset.done)goalSave(t);return;}

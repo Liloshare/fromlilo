@@ -310,7 +310,10 @@ dialog.kp-open{margin-top:8px;margin-bottom:auto;max-height:calc(100dvh - 290px)
 /* v16 inner-scrolling lists: app.js fitLists() sets the height so the scroll area ends just above the dock; the bulk bar stays sticky inside. */
 .list-scroll{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;position:relative}
 .list-scroll>.day-head:first-child{margin-top:0}.list-scroll .bulk-bar{position:sticky;top:0}
-body.list-fit main{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+/* v18 pinned list card (app.js fitLists): the card is a flex column sized to innerHeight − mast − dock; only `.list-scroll` flexes/scrolls, the
+   header / add row / chip strip / budget strip stay fixed above it; main's bottom padding = dock space so the card bottom meets the dock top. */
+body.list-fit main{padding-bottom:var(--dock-space,100px)}body.list-fit .mast{position:sticky;top:0;z-index:3}
+.panel.list-card{display:flex;flex-direction:column;box-sizing:border-box;min-height:0}.panel.list-card>*{flex:0 0 auto;min-width:0}.panel.list-card>.list-scroll{flex:1 1 auto;min-height:0}
 /* v17 여행 리포트: swipe target (pan-y keeps horizontal pointer events alive on 테마 예산), ← bar, greeting, tier hero, donut, day bars, compare/payer rows, Top 3. */
 #app[data-page=travel]{touch-action:pan-y}
 .report-top{display:flex;align-items:center;justify-content:space-between;margin:4px 0 2px}.report-top .back-btn{margin:0;padding:8px 4px;font-size:14px;font-weight:700;color:var(--brand)}.report-kicker{font-size:12px;font-weight:700;color:var(--quiet)}
@@ -343,3 +346,39 @@ dialog.tall .fx{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:c
 .fx-conv{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px}.fx-conv label{display:grid;gap:4px;font-size:11px;font-weight:650;color:var(--quiet);min-width:0}.fx-conv input{height:44px;font-size:18px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.fx-eq{font-size:18px;color:var(--quiet);padding-bottom:12px}
 .fx-table{width:100%;border-collapse:collapse;font-size:14px}.fx-table td{padding:9px 4px;border-top:1px solid var(--line)}.fx-table tr:first-child td{border-top:0}.fx-table td:first-child{color:var(--quiet);font-weight:600;white-space:nowrap}.fx-table .fx-arrow{color:#b7c0c9;width:24px;text-align:center}.fx-table td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.fx-table b{font-weight:800;color:var(--ink);font-size:15px}
 .fx-actions{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding-top:6px;border-top:1px solid var(--line)}.fx-actions .text{margin:0}
+/* v18 ─ phone UX round. (6) Transaction rows are a 4-column GRID shared by every list: icon · details · category pill · amount, with FIXED pill /
+   amount columns (--pill-w / --amt-w, overridable per list) so the pills and amounts line up across rows; tags stay inside the details column. */
+.txn{display:grid;grid-template-columns:30px minmax(0,1fr) var(--pill-w,72px) var(--amt-w,92px);align-items:center;gap:8px;--pill-w:72px;--amt-w:92px}
+.txn .details{min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}.txn .details b{flex:0 1 auto;min-width:0}.txn .details .attr-tag,.txn .details .payer-tag,.txn .details .auto-tag{flex:0 0 auto}
+.txn .cat-pill{justify-self:end;max-width:100%;width:auto;min-width:0}.txn .cat-select,.txn .cat-new{justify-self:stretch;width:100%;padding:3px 6px;font-size:12px;border-radius:10px}
+.txn strong{margin-left:0;justify-self:end;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.4px;min-width:0;overflow:hidden}
+@media(max-width:360px){.txn{gap:6px;--pill-w:64px;--amt-w:88px}.txn strong{font-size:13.5px}.txn .cat-pill{max-width:100%;font-size:10px}}
+/* (5) Group menu: long-press a theme tile or tap the group name (▾) → bottom-sheet <dialog class="group-menu"> listing 전체 (분석) + the theme's groups. */
+.trip-name{cursor:pointer;border-radius:10px;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.trip-name:focus-visible{outline:2px solid var(--neon2);outline-offset:2px}
+.trip-name .trip-title b{display:inline}.trip-name .trip-title::after{content:"▾";color:var(--brand);font-size:15px;margin-left:5px;font-weight:700;font-style:normal}
+.theme-tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+dialog.group-menu{margin:auto 0 0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding:12px 16px calc(16px + env(safe-area-inset-bottom));max-height:70dvh;overflow:auto;border:0;border-top:1px solid var(--line);box-shadow:0 -12px 40px rgba(23,79,56,.18)}
+dialog.group-menu::backdrop{background:rgba(23,60,52,.45)}
+.gm-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.gm-head h3{margin:0;font-size:15px;font-weight:800;letter-spacing:-.3px}.gm-head .text{padding:6px 4px;margin:0}
+.gm-rows{display:grid;gap:2px}.gm-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 10px;border-radius:12px;font-size:15px;font-weight:650;color:var(--ink);min-height:44px}
+.gm-row b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}.gm-row small{color:var(--quiet);font-size:12px;white-space:nowrap}.gm-row.gm-all{color:var(--brand);font-weight:750;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0;margin-bottom:4px}
+.gm-row[aria-pressed=true]{background:var(--mint);color:var(--brand)}.gm-row[aria-pressed=true] small{color:var(--brand)}.gm-row:hover{background:#f6f9f8}
+@media(min-width:700px){dialog.group-menu{margin:auto;width:min(420px,calc(100vw - 28px));border-radius:22px;border:1px solid var(--line)}}
+/* (2) Report typography on narrow screens: every text block keeps words whole; titles scale with the viewport; the hero facts are three stat cells;
+   the strip scrolls horizontally with a fade; legend = 2-column grid (name may ellipsise, amounts never). */
+.report-hero,.report-greet,.donut-legend,.cmp-line,.settle,.max-line,.budget-vs .meta-line,.ratio-head{word-break:keep-all;overflow-wrap:anywhere}
+.report-hero .tier-title{font-size:clamp(16px,4.8vw,19px);text-wrap:balance}.report-hero .tier-line{font-size:clamp(12px,3.5vw,13.5px);text-wrap:pretty}
+.greet-title{font-size:clamp(19px,5.8vw,22px)}#app[data-page=report] .panel-head h2{font-size:clamp(14.5px,4.2vw,16px)}
+.hero-stats{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:2px;padding-top:10px;border-top:1px solid rgba(23,201,127,.2)}.hero-stats .stat{min-width:0;display:grid;gap:2px;text-align:center}.hero-stats .stat small{font-size:11px;color:var(--quiet);font-weight:650;white-space:nowrap}
+.hero-stats .stat b{font-size:clamp(13px,4vw,16px);font-weight:800;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.4px;overflow:hidden;text-overflow:ellipsis}
+.report-hero{grid-template-columns:96px 1fr;gap:10px}.report-hero .report-art svg.char{width:96px;height:96px}.report-hero.tier-moneygun .hero-stats{border-top-color:rgba(194,101,26,.2)}
+.report-strip{position:relative}.report-strip .trip-tabs{overflow-x:auto;scrollbar-width:none;padding-right:28px}.report-strip .trip-tabs::-webkit-scrollbar{display:none}
+.report-strip::after{content:"";position:absolute;top:0;right:0;width:36px;height:100%;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0),#fff 80%)}
+.cmp-line,.settle,.max-line,.budget-vs .meta-line{font-size:13px;line-height:1.5}.cmp-line b,.settle b,.max-line b,.budget-vs b,.ratio-head b,.ratio-head small,.nw{white-space:nowrap}.settle .settle-part{white-space:nowrap}
+.max-line{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}.max-line .max-day,.max-line .max-top{display:inline-flex;gap:4px;align-items:baseline;white-space:nowrap;min-width:0;max-width:100%}.max-line .max-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.donut{grid-template-columns:116px 1fr}.donut-svg{width:116px;height:116px}.donut-legend{grid-template-columns:1fr}.lg-row{grid-template-columns:10px minmax(0,1fr) auto;gap:5px;font-size:12.5px}
+.lg-row .lg-amt{display:grid;grid-template-columns:auto auto;gap:5px;align-items:baseline;white-space:nowrap}.lg-row .lg-amt small{font-size:11px}
+@media(max-width:400px){.donut{grid-template-columns:1fr}.donut-svg{margin:0 auto}.donut-legend{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}.lg-row{grid-template-columns:10px minmax(0,1fr);row-gap:0}.lg-row .lg-amt{grid-column:2;grid-template-columns:auto auto;justify-content:start;gap:6px}.lg-row .lg-amt strong{overflow:visible}}
+.cmp-row{grid-template-columns:minmax(0,88px) 1fr auto}.payer-row{grid-template-columns:minmax(0,64px) 1fr auto auto}
+/* (4) 환율 table: clean FOREIGN amounts (per-currency step) on the left, KRW on the right. */
+.fx-table td:first-child{color:var(--ink);font-weight:800;font-size:15px}.fx-table td:first-child small{color:var(--quiet);font-weight:650;font-size:12px;margin-left:3px}.fx-table td:last-child{color:var(--ink);font-weight:700;font-size:15px}
