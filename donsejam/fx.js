@@ -110,7 +110,7 @@ export function drawWallpaper(canvas, {country, rate, unit = 1, rows = [], fetch
     ctx.textAlign = 'right'; ctx.fillStyle = '#0b9f74'; ctx.font = `700 50px ${FONT}`; ctx.fillText(fmtKrw(Math.round(row.krw)), x0 + w - 48, y);
   });
   ctx.textAlign = 'center'; ctx.fillStyle = '#7d8a97'; ctx.font = `500 34px ${FONT}`;
-  ctx.fillText(`기준 ${stamp(fetchedAt)} · 돈세잼`, W / 2, Math.min(y0 + h + 60, H - 300));
+  ctx.fillText(`기준 ${stamp(fetchedAt)} · 돈세잠`, W / 2, Math.min(y0 + h + 60, H - 300));
   return canvas;
 }
 export function downloadWallpaper(canvas, filename) {
