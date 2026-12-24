@@ -124,22 +124,21 @@
     const range = nights === 0 ? shortDate(t.date) : `${shortDate(t.date)}–${shortDate(t.endDate)}`;
     return { nights, days, range, stay, label: `${range} · ${stay}` };
   };
-  // 여행 리포트 (v17) character tiers by daily spend (total ÷ days). ONE map: tier → title / playful lines / art. `artFor(tier)` is the single
-  // hook that returns the character markup — swap it for generated images later (`<img src=…>` keyed by tier.key) without touching the page.
+  // 여행 리포트 (v20) character tiers by daily spend (total ÷ days; each `max` is INCLUSIVE). ONE map: tier → title / line / image. The seven
+  // approved cat illustrations live in static/cats/<key>.webp (tools/make_cats.py from output/donsejam-cats-v2); `artFor(tier)` is the single
+  // hook that returns the character markup, so swapping art never touches the page.
   const REPORT_SEEN_KEY = 'don:report-seen:';
-  const blob = (props, cls) => `<svg class="char ${cls}" viewBox="0 0 120 120" role="img" aria-hidden="true"><defs><linearGradient id="cg-${cls}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3df08a"/><stop offset=".7" stop-color="#22d3a0"/><stop offset="1" stop-color="#19c4a8"/></linearGradient></defs>`
-    + `<ellipse cx="60" cy="108" rx="34" ry="6" fill="#17C97F" opacity=".18"/><circle cx="60" cy="62" r="40" fill="url(#cg-${cls})"/>`
-    + `<circle cx="42" cy="66" r="6" fill="#ff9ab0" opacity=".55"/><circle cx="78" cy="66" r="6" fill="#ff9ab0" opacity=".55"/>`
-    + `<path d="M44 56q5-6 10 0" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M66 56q5-6 10 0" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round"/>`
-    + `<path d="M52 72q8 8 16 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>${props}</svg>`;
+  const CAT_DIR = './cats/';
+  const catImg = (key, cats) => `<img class="char cats-${cats}" src="${CAT_DIR}${key}.webp" alt="" width="320" height="320" loading="lazy" decoding="async">`;
   const REPORT_TIERS = [
-    {max: 200000, key: 'thrifty', title: '알뜰살뜰 여행', lines: ['지갑이 웃고 있어요. 다음 여행 적금은 이미 시작!', '아낀 만큼 추억은 두 배였길 바라요.'],
-      art: () => blob('<text x="88" y="104" font-size="30" text-anchor="middle">🐷</text><text x="24" y="30" font-size="16" text-anchor="middle">✨</text><text x="100" y="40" font-size="12" text-anchor="middle">💰</text>', 'thrifty')},
-    {max: 500000, key: 'moment', title: '한 번뿐인 순간 누리자 여행', lines: ['지금 아니면 언제! 순간을 제대로 누렸어요.', '추억에 투자한 만큼 오래 남을 거예요.'],
-      art: () => blob('<text x="20" y="34" font-size="22" text-anchor="middle">✨</text><text x="100" y="30" font-size="22" text-anchor="middle">🎉</text><text x="92" y="106" font-size="26" text-anchor="middle">🍹</text>', 'moment')},
-    {max: Infinity, key: 'moneygun', title: '머니건 들고 돈 뿌리는 여행', lines: ['머니건 장전 완료! 돈이 비처럼 내렸어요.', '통장이 흔들렸지만 추억은 확실하네요.'],
-      art: () => blob('<text x="94" y="92" font-size="30" text-anchor="middle">🔫</text><text x="22" y="28" font-size="20" text-anchor="middle">💸</text><text x="60" y="18" font-size="16" text-anchor="middle">💸</text><text x="104" y="48" font-size="18" text-anchor="middle">💸</text>', 'moneygun')},
-  ];
+    {max: 30000,   key: '01-value-trip',        stage: 1, cats: 1, title: '완전 가성비 여행!',          lines: ['알차게 즐기는 여행 고수, 대단해!']},
+    {max: 70000,   key: '02-little-joys',        stage: 2, cats: 1, title: '작은 돈으로 큰 행복 여행!',   lines: ['소소한 즐거움을 가득 발견했네!']},
+    {max: 120000,  key: '03-savvy-traveler',     stage: 3, cats: 1, title: '알뜰살뜰 다 누린 여행!',     lines: ['먹고 보고 즐기고, 야무지게 챙겼어!']},
+    {max: 200000,  key: '04-follow-your-heart',  stage: 4, cats: 1, title: '좋아하는 건 즐겨야지 여행!', lines: ['마음이 가는 순간에 행복을 더했네!']},
+    {max: 350000,  key: '05-savor-the-moment',   stage: 5, cats: 2, title: '한 번뿐인 순간, 누리자 여행!', lines: ['오래 기억할 추억을 가득 만들었네!']},
+    {max: 500000,  key: '06-joyful-flex',        stage: 6, cats: 2, title: '신나게 플렉스 여행!',        lines: ['설레던 여행을 멋지게 즐겼네!']},
+    {max: Infinity, key: '07-happiness-party',   stage: 7, cats: 2, title: '행복을 팡팡 쏘는 여행!',     lines: ['꿈꾸던 순간을 마음껏 누렸네!']},
+  ].map(t => ({...t, art: () => catImg(t.key, t.cats)}));
   const tierOf = daily => REPORT_TIERS.find(t => daily <= t.max) || REPORT_TIERS[REPORT_TIERS.length - 1];
   const artFor = tier => (tier && typeof tier.art === 'function') ? tier.art() : '';
   const reportSeen = id => { try { return !!localStorage.getItem(REPORT_SEEN_KEY + id); } catch { return false; } };
@@ -356,7 +355,7 @@
       const stay=period.stay||`${days}일`;
       // Hero facts = three stacked stat cells (label above value) so no number is ever split from its unit on a narrow screen.
       const statCell=(k,v)=>`<div class="stat"><small>${esc(k)}</small><b>${v}</b></div>`;
-      const hero=`<section class="panel report-hero tier-${tier.key}">${art}<div class="hero-text"><small class="hero-name">${esc(current.label)}</small><h2 class="tier-title">${esc(tier.title)}</h2><p class="tier-line">${esc(tier.lines[hash(id)%tier.lines.length])}</p></div><div class="hero-stats">${statCell('하루 평균',money(daily))}${statCell('기간',esc(stay))}${statCell('총 지출',money(sum))}</div></section>`;
+      const hero=`<section class="panel report-hero tier-${tier.key} cats-${tier.cats}">${art}<div class="hero-text"><small class="hero-name">${esc(current.label)}</small><h2 class="tier-title">${esc(tier.title)}</h2><p class="tier-line">${esc(tier.lines[hash(id)%tier.lines.length])}</p></div><div class="hero-stats">${statCell('하루 평균',money(daily))}${statCell('기간',esc(stay))}${statCell('총 지출',money(sum))}</div></section>`;
       const noData=msg=>empty(msg);
       // (b) 카테고리별 지출 donut: top 6 + 기타, legend with % and amounts.
       const CAT_COLORS=['#17C97F','#3ac8f2','#f5b942','#d94f4f','#8b7bf2','#f08ab4','#9aa7b4'];
